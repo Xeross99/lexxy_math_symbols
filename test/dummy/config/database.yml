@@ -1,0 +1,9 @@
+default: &default
+  adapter: sqlite3
+  database: tmp/<%= Rails.env %>.sqlite3
+
+development:
+  <<: *default
+
+test:
+  <<: *default

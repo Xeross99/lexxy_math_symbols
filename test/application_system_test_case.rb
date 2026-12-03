@@ -1,0 +1,96 @@
+require "test_helper"
+
+class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
+  CHROME_OPTIONS = ->(option) do
+    option.add_argument("--disable-search-engine-choice-screen")
+    # GitHub's runner is an unprivileged container: no user namespaces for
+    # Chrome's sandbox.
+    option.add_argument("--no-sandbox") if ENV["CI"]
+    # No page may wait on the internet (lexxy-math links KaTeX's CSS from a
+    # CDN; the tests read KaTeX's HTML, not its look).
+    option.add_argument("--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost")
+  end
+
+  driven_by :selenium, using: :headless_chrome, screen_size: [ 1400, 1400 ], &CHROME_OPTIONS
+
+  Capybara.default_max_wait_time = 5
+
+  setup { @text = Text.create!(body: "<p>Tekst.</p>") }
+
+  def open_editor(body = nil)
+    @text.update!(body: body) if body
+    visit edit_text_path(@text)
+    find("#editor [contenteditable]").click
+  end
+
+  # A new inline formula from the toolbar, its LaTeX panel open.
+  def insert_inline_formula
+    find("#editor lexxy-toolbar button[name='lexxy-math-inline']").click
+    find("#editor .lexxy-math-inline--empty").click
+    assert_selector "lexxy-math-editor:not([hidden]) lexxy-math-symbols"
+  end
+
+  def insert_block_formula
+    find("#editor lexxy-toolbar button[name='lexxy-math-block']").click
+    assert_selector "lexxy-math-editor:not([hidden]) lexxy-math-symbols"
+  end
+
+  def latex_input
+    find("lexxy-math-editor .lexxy-math-editor__input")
+  end
+
+  def palette
+    find("lexxy-math-editor lexxy-math-symbols")
+  end
+
+  def choose_tab(label)
+    palette.find(".lexxy-math-symbols__tab[aria-label='#{label}']").click
+  end
+
+  # The palette's button for a catalog entry, by the LaTeX it inserts.
+  def item(insert)
+    palette.find(".lexxy-math-symbols__item") { |button| button["data-insert"] == insert }
+  end
+
+  def choose(insert)
+    item(insert).click
+  end
+
+  # Keys to whatever has the focus, as a person types them (no element
+  # is clicked or focused first). An array is a chord: [ :control, :end ].
+  def press(*keys)
+    action = page.driver.browser.action
+    keys.each do |key|
+      if key.is_a?(Array)
+        *modifiers, last = key
+        modifiers.each { |modifier| action.key_down(modifier) }
+        action.send_keys(last)
+        modifiers.reverse_each { |modifier| action.key_up(modifier) }
+      else
+        action.send_keys(key)
+      end
+    end
+    action.perform
+  end
+
+  # Waits until the element under `selector` has the focus.
+  def assert_focused(selector, **options)
+    assert_selector "#{selector}:focus", **options
+  end
+
+  def assert_item_focused(insert)
+    assert_selector("lexxy-math-symbols .lexxy-math-symbols__item:focus") { |button| button["data-insert"] == insert }
+  end
+
+  # Closes the panel as a person does (Ctrl+Enter), so the formula is stored.
+  def close_panel
+    latex_input.send_keys([ :control, :enter ])
+    assert_no_selector "lexxy-math-editor:not([hidden])"
+  end
+
+  def save
+    click_button "Zapisz"
+    assert_text "Zapisano."
+    @text.reload.body
+  end
+end

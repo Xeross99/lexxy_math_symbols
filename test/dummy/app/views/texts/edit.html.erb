@@ -1,0 +1,10 @@
+<% if notice %><p id="notice"><%= notice %></p><% end %>
+<%= form_with model: @text, id: "text-form" do |form| %>
+  <%# ?preset= and ?math_symbols= (JSON) give #editor a symbol set; ?admin=1 adds a second editor with none. %>
+  <%= lexxy_rich_textarea_tag "text[body]", @text.body.to_s, id: "editor", class: "lexxy-content", lang: params[:lang],
+        preset: params[:preset].presence, "math-symbols": params[:math_symbols].presence %>
+  <% if params[:admin] %>
+    <%= lexxy_rich_textarea_tag "admin_body", "<p>Admin.</p>", id: "admin", class: "lexxy-content" %>
+  <% end %>
+  <%= form.submit "Zapisz" %>
+<% end %>

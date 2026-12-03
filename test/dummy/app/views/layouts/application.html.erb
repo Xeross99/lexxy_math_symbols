@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<%# The page speaks Polish, as Mat+ does; ?page_lang= changes it (empty: no lang at all). %>
+<%= tag.html lang: params.fetch(:page_lang, "pl").presence do %>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>lexxy_math_symbols</title>
+    <%= csrf_meta_tags %>
+    <%= stylesheet_link_tag "lexxy", "lexxy_math_symbols/palette" %>
+    <%= javascript_importmap_tags %>
+  </head>
+  <body style="margin: 0; padding: 24px; font-family: ui-sans-serif, system-ui, sans-serif;">
+    <%= yield %>
+  </body>
+<% end %>
