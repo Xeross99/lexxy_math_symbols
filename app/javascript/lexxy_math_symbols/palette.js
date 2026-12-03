@@ -1,0 +1,1069 @@
+import { renderMath } from "lexxy-math";
+import { CARET, ITEMS } from "lexxy_math_symbols/catalog";
+import {
+  DEFAULT_LOCALE,
+  categoryLabel,
+  itemKeywords,
+  itemLabel,
+  localeData,
+  localeOf,
+  t,
+} from "lexxy_math_symbols/i18n";
+import { FULL_SET, editorSymbolSet } from "lexxy_math_symbols/sets";
+import { MATH_BLOCK_ICON } from "lexxy_math_symbols/icons";
+
+const RECENT_KEY = "lexxy-math-symbols:recent";
+const RECENT_LIMIT = 30;
+const SEARCH_LIMIT = 150;
+const RECENT = { key: "recent", icon: r`\circlearrowleft` };
+// A set's symbols outside its categories (see sets.js).
+const SELECTED = { key: "selected", icon: r`\checkmark` };
+
+function r(strings) {
+  return strings.raw[0];
+}
+
+// Puts a catalog entry's LaTeX into a text input at its caret. A template's
+// slot (‸, else the first empty {}) takes the selected text and the caret;
+// a command never runs into the letter after it (\alpha + x → \alpha x).
+export function insertLatex(input, insert) {
+  const { selectionStart: start, selectionEnd: end, value } = input;
+  const selected = value.slice(start, end);
+  let text = insert;
+  let caret;
+
+  const mark = text.indexOf(CARET);
+  const slot = mark >= 0 ? mark : text.indexOf("{}") >= 0 ? text.indexOf("{}") + 1 : -1;
+  if (mark >= 0) text = text.replace(CARET, "");
+  if (slot >= 0) {
+    text = text.slice(0, slot) + selected + text.slice(slot);
+    caret = slot + selected.length;
+  } else {
+    caret = text.length;
+  }
+
+  if (/\\[a-zA-Z]+$/.test(text) && /^[a-zA-Z]/.test(value.slice(end))) text += " ";
+  if (/\\[a-zA-Z]+$/.test(value.slice(0, start)) && /^[a-zA-Z]/.test(text)) {
+    text = ` ${text}`;
+    caret += 1;
+  }
+  if (slot < 0) caret = text.length;
+
+  // insertText goes through the browser's own editing, so Cmd/Ctrl+Z and
+  // Shift+Cmd+Z (or Ctrl+Y) undo and redo an insertion as they do typing,
+  // and it fires the input event that redraws lexxy-math's preview.
+  // setRangeText, which leaves no undo step, only where insertText fails.
+  input.focus();
+  input.setSelectionRange(start, end);
+  if (!document.execCommand("insertText", false, text)) {
+    input.setRangeText(text, start, end, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  input.setSelectionRange(start + caret, start + caret);
+}
+
+// The empty places a template leaves to be filled: an empty {} or [], an
+// empty cell of an environment (between \begin{…}, &, \\, \end{…}), an
+// empty side of \over and its kin. Each is { start, end, at }: the place
+// spans start to end (blanks only), the caret goes to `at`.
+const INFIX = String.raw`\\(?:over|choose|atop|brace|brack)(?![a-zA-Z])|\\above\{[^}]*\}`;
+const OPENS = String.raw`\\begin\{[a-zA-Z*]+\}(?:\[[^\]]*\]|\{[^}]*\})*|(?<!\\)&=?|\\\\|(?<!\\)\{|${INFIX}`;
+const CLOSES = String.raw`(?<!\\)&|\\\\|\\end\{|(?<!\\)\}|${INFIX}`;
+const CELL = new RegExp(String.raw`(${OPENS})(\s*)(?=${CLOSES})|(?<!\\)(\[)(\s*)(?=\])`, "g");
+
+export function slotsOf(value) {
+  const slots = new Map();
+  for (const match of value.matchAll(CELL)) {
+    const opening = match[1] ?? match[3];
+    const blank = match[2] ?? match[4];
+    const start = match.index + opening.length;
+    const at = blank ? start + 1 : start;
+    slots.set(at, { start, end: start + blank.length, at });
+  }
+  return [...slots.values()].sort((a, b) => a.at - b.at);
+}
+
+// The preview with its empty places shown: lexxy-math draws `\frac{}{}` as
+// a bare line, which looks as if nothing went in. Each empty place (see
+// slotsOf; not an empty [], an optional argument such as \sqrt[]{}'s index)
+// gets a square in a colour of its own, which `markSlots` turns into a class.
+// Inside \text{} the square needs math mode ($…$); where it breaks the formula
+// (a colour's or an environment's name, a dimension) the place stays empty.
+// Null where there is no empty place or the formula fails anyway: the preview
+// stays lexxy-math's. Only the preview: the input's text never changes.
+const SLOT_COLOR = "#0a0b0c";
+const SLOT_MARK = String.raw`\textcolor{${SLOT_COLOR}}{\square}`;
+const SLOT_MARKS = [SLOT_MARK, `$${SLOT_MARK}$`];
+
+export function previewLatex(value, render = renderMath, options = {}) {
+  const slots = slotsOf(value).filter((slot) => value[slot.start - 1] !== "[");
+  if (!slots.length) return null;
+  // KaTeX's red for what it cannot read (a command unknown in text mode), and
+  // the squares it draws: an argument it ignores (\genfrac's delimiter) has none.
+  const read = (latex) => {
+    const html = render(latex, options);
+    if (html.includes("katex-error")) return null;
+    return {
+      failed: html.split("#cc0000").length,
+      shown: html.split(`color:${SLOT_COLOR}`).length - 1,
+    };
+  };
+  const plain = read(value);
+  if (!plain) return null;
+  const fill = (marks) => {
+    let text = value;
+    for (let at = slots.length - 1; at >= 0; at--) {
+      const { start, end } = slots[at];
+      if (marks[at]) text = `${text.slice(0, start)}${marks[at]}${text.slice(end)}`;
+    }
+    return text;
+  };
+  const fits = (marks) => {
+    const marked = read(fill(marks));
+    return marked && marked.failed <= plain.failed && marked.shown === marks.filter(Boolean).length;
+  };
+  const marks = slots.map(() => SLOT_MARK);
+  if (fits(marks)) return fill(marks);
+  // One place at a time: the first mark that keeps the formula whole and
+  // shows, else none.
+  marks.fill(null);
+  slots.forEach((slot, at) => {
+    marks[at] = SLOT_MARKS.find((mark) => {
+      marks[at] = mark;
+      return fits(marks);
+    });
+  });
+  return marks.some(Boolean) ? fill(marks) : null;
+}
+
+// KaTeX's squares (by their colour) become `.lexxy-math-symbols__slot`, to be
+// coloured by the stylesheet; MathML reads them as an empty place.
+function markSlots(preview) {
+  for (const element of preview.querySelectorAll(`[style*="${SLOT_COLOR}"]`)) {
+    element.style.removeProperty("color");
+    element.classList.add("lexxy-math-symbols__slot");
+  }
+  for (const element of preview.querySelectorAll(`[mathcolor="${SLOT_COLOR}"]`)) {
+    element.removeAttribute("mathcolor");
+  }
+}
+
+// Draws lexxy-math's preview again with the empty places shown, after
+// lexxy-math has drawn it (its listener on the input runs first). Untouched
+// where there is no empty place.
+export function drawPreview(panel) {
+  const input = panel?.querySelector(".lexxy-math-editor__input");
+  const preview = panel?.querySelector(".lexxy-math-editor__preview");
+  if (!input || !preview) return;
+  const options = { displayMode: panel.dataset.mode === "block" };
+  const latex = previewLatex(input.value, renderMath, options);
+  if (!latex?.trim()) return;
+  preview.innerHTML = renderMath(latex.trim(), options);
+  markSlots(preview);
+}
+
+// The toolbar's block formula button by name, in the language's quotes.
+function quotedButton(locale) {
+  return t("quote", { text: t("insertBlock", {}, locale) }, locale);
+}
+
+// Moves the caret to the next empty place after it (`back`: before it),
+// round to the first (last) one at the end. The caret only moves, the text
+// and the undo history stay as they are. False where no other place is empty.
+export function moveToSlot(input, back = false) {
+  const next = nextSlot(input, back);
+  if (!next) return false;
+  input.setSelectionRange(next.at, next.at);
+  return true;
+}
+
+// The empty place moveToSlot would go to, null where there is none but the
+// one the caret is in.
+function nextSlot(input, back = false) {
+  const { selectionStart: from, selectionEnd: to, value } = input;
+  const slots = slotsOf(value);
+  const inside = (slot) => slot.start <= from && to <= slot.end;
+  return back
+    ? slots.findLast((slot) => slot.end < from && !inside(slot)) ||
+        slots.findLast((slot) => !inside(slot)) ||
+        null
+    : slots.find((slot) => slot.start > to && !inside(slot)) ||
+        slots.find((slot) => !inside(slot)) ||
+        null;
+}
+
+// Ctrl+] (with Shift, back): the key that moves between the empty places.
+// Ctrl, not Cmd: Cmd+] is the browser's Forward on a Mac. By `key`, not
+// `code`: on other layouts that physical key is something else (+ on German
+// QWERTZ, where Ctrl++ zooms).
+export function isSlotKey(event) {
+  return (
+    event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "]" || event.key === "}")
+  );
+}
+
+// Inputs that already answer the slot key: one set for every palette, so two
+// palettes on one input never move the caret twice.
+const WATCHED = new WeakSet();
+
+// In text style KaTeX sets a fraction's (or binomial's) parts at 70%, so
+// a/b looked thin next to x² in the grid. Display style keeps them the size
+// of every other symbol; \tfrac and \tbinom stay small, as that is their point.
+const STACKED =
+  /\\(frac|dfrac|cfrac|binom|dbinom|genfrac|over|choose|atop|above|brace|brack)(?![a-zA-Z])/;
+function evenSize(latex) {
+  return STACKED.test(latex) ? `\\displaystyle ${latex}` : latex;
+}
+
+function normalize(text) {
+  return text.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+const SPLIT = /[\s\\{}[\]^_*]+/;
+// Per locale (its object, which registerLocale replaces when it changes),
+// the words of each entry.
+let fields = new WeakMap();
+
+// The search keeps each entry's words (see `fieldsOf`); after an entry's
+// keywords or label change, this makes it read them again.
+export function forgetSearchFields() {
+  fields = new WeakMap();
+}
+
+// An entry's words in a locale, by what the search ranks them as: `commands`
+// the words of its LaTeX and aliases (as written, and normalized), the same
+// in every language; `keywords` its words in the locale, `named` the words of
+// its label there (what it is called), `labels` its category's name there.
+function fieldsOf(item, locale) {
+  const data = localeData(locale);
+  if (!fields.has(data)) fields.set(data, new Map());
+  const cache = fields.get(data);
+  if (!cache.has(item)) {
+    const raw = [item.insert.replace(CARET, ""), ...item.aliases].join(" ").split(SPLIT);
+    const split = (text) => normalize(text).split(SPLIT).filter(Boolean);
+    cache.set(item, {
+      raw: raw.filter(Boolean),
+      commands: split(raw.join(" ")),
+      keywords: split(itemKeywords(item, locale)),
+      named: split(itemLabel(item, locale)),
+      // By its words alone: "Ułamki, potęgi" is "ulamki" and "potegi".
+      labels: normalize(categoryLabel(item.category, locale))
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean),
+    });
+  }
+  return cache.get(item);
+}
+
+// How well one word of the query fits an entry, lower is better:
+// 0 its command or alias exactly (\in, pi), 1 the same in another case (\Pi
+// for pi) or a keyword exactly, 2 the start of a command or a keyword, 3 a word
+// of its category's name (its start only: `partial`, see `search`); null not
+// at all. A word typed with
+// a backslash is looked for among the commands only. A word of the entry's
+// `label` counts as a keyword. `at` is the word's place among the entry's
+// keywords or in its label, whichever is earlier: the first ones say what it
+// is.
+function rank(item, term, locale) {
+  const { raw, commands, keywords, named, labels } = fieldsOf(item, locale);
+  const keyword = (test) => {
+    if (term.command) return null;
+    const at = [keywords.findIndex(test), named.findIndex(test)].filter((each) => each >= 0);
+    return at.length ? Math.min(...at) : null;
+  };
+  if (raw.includes(term.raw)) return { tier: 0, at: 0 };
+  if (commands.includes(term.text)) return { tier: 1, at: 0 };
+  let at = keyword((word) => word === term.text);
+  if (at !== null) return { tier: 1, at };
+  if (commands.some((word) => word.startsWith(term.text))) return { tier: 2, at: 0 };
+  at = keyword((word) => word.startsWith(term.text));
+  if (at !== null) return { tier: 2, at };
+  if (!term.command && labels.includes(term.text)) return { tier: 3, at: 0 };
+  if (!term.command && labels.some((word) => word.startsWith(term.text)))
+    return { tier: 3, at: 0, partial: true };
+  return null;
+}
+
+function termsOf(query) {
+  return query
+    .split(/\s+|(?=\\)/)
+    .map((token) => ({
+      command: token.startsWith("\\"),
+      raw: token.replace(/[\\{}[\]^_*]/g, ""),
+      text: normalize(token).replace(/[\\{}[\]^_*]/g, ""),
+    }))
+    .filter((term) => term.text);
+}
+
+// A Polish ending may differ from the catalog's ("strzałka", "Strzałki"):
+// a longer word that finds nothing is looked for without its last letter.
+function stemmed(term, locale, pool) {
+  if (term.text.length < 5 || pool.some((item) => rank(item, term, locale))) return term;
+  return { ...term, raw: term.raw.slice(0, -1), text: term.text.slice(0, -1) };
+}
+
+// An entry that is a bare character beyond ASCII (∫ for \int, ∑ for \sum):
+// on a tie it comes after the commands, whatever its number of keywords.
+const UNICODE = /^[^\u0000-\u007f]+$/;
+
+// Every word of the query must fit an entry ("całka ozn" finds only
+// \int_{}^{}). The best fits come first (see `rank`), then those whose
+// keyword comes earlier among theirs ("potęga" is the first word of ^{}, the
+// second of _{}^{}), then the entries with fewer keywords, which are about
+// the word more than the others ("suma" is \sum's one word, one of \cup's
+// three), then the catalog's order. An entry found only by its category's
+// name ("ułamki", "sumy") is not about the word at all: there the number of
+// keywords says nothing, those entries come after the others in the
+// catalog's order. A bare Unicode character comes after the commands (see
+// UNICODE) before the number of keywords counts. The words are those of
+// `locale` (Polish by default); the commands are found in every language.
+// Only the entries of `pool` (a symbol set's, in catalog order) are looked at,
+// before the results are cut to SEARCH_LIMIT.
+export function search(query, locale = DEFAULT_LOCALE, pool = ITEMS) {
+  const terms = termsOf(query).map((term) => stemmed(term, locale, pool));
+  if (!terms.length) return [];
+  const found = [];
+  pool.forEach((item, index) => {
+    let tier = 0;
+    let at = 0;
+    let byCategory = 0;
+    let partial = 0;
+    for (const term of terms) {
+      const fit = rank(item, term, locale);
+      if (!fit) return;
+      tier += fit.tier;
+      at += fit.at;
+      if (fit.tier === 3) byCategory = 1;
+      if (fit.partial) partial = 1;
+    }
+    const { keywords, named } = fieldsOf(item, locale);
+    const size = byCategory ? 0 : keywords.length || named.length;
+    const unicode = UNICODE.test(item.insert) ? 1 : 0;
+    found.push({ item, index, tier, at, byCategory, partial, unicode, size });
+  });
+  // Found only by the start of a word of a category's name ("nawias" in
+  // "Nawiasy"): kept only where nothing fits any other way.
+  const whole = found.some((each) => !each.partial);
+  return found
+    .filter((each) => !whole || !each.partial)
+    .sort(
+      (a, b) =>
+        a.tier - b.tier ||
+        a.at - b.at ||
+        a.byCategory - b.byCategory ||
+        a.unicode - b.unicode ||
+        a.size - b.size ||
+        a.index - b.index,
+    )
+    .slice(0, SEARCH_LIMIT)
+    .map(({ item }) => item);
+}
+
+// Where a set's recent list is stored: one list per preset that has a set,
+// so a pupil's palette never shows what the admin's used; without a set the
+// list every palette shared before there were sets.
+function recentKey(set) {
+  return set.name === null ? RECENT_KEY : `${RECENT_KEY}:${set.name}`;
+}
+
+// The recent inserts as stored: a list of strings, whatever else the
+// storage holds (another version's format, a hand edit, no storage at all).
+function recentInserts(key = RECENT_KEY) {
+  try {
+    const recent = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(recent) ? recent.filter((each) => typeof each === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+const BY_INSERT = new Map(ITEMS.map((item) => [item.insert, item]));
+
+function remember(insert, key = RECENT_KEY) {
+  try {
+    const recent = [insert, ...recentInserts(key).filter((each) => each !== insert)];
+    localStorage.setItem(key, JSON.stringify(recent.slice(0, RECENT_LIMIT)));
+  } catch {
+    // Private mode: the palette works without a recent list.
+  }
+}
+
+// The help line is for someone who has not put in a symbol yet: one with a
+// recent list has (the set's: a pupil who has used only the admin's palette
+// on this browser still gets it). Without storage it shows until the first
+// insert of the page's life.
+let helped = false;
+
+function needsHelp(set) {
+  return !helped && !recentInserts(recentKey(set)).length;
+}
+
+// What a screen reader says for an entry: what it is in the locale's
+// language, then its LaTeX ("square root, \sqrt{}"). The words are the
+// entry's label there if it has one, else its first three keywords there (the
+// first keywords say what it is), else none: never another language's.
+export function labelOf(item, locale = DEFAULT_LOCALE) {
+  const command = item.insert.replace(CARET, "").replace(/\s+/g, " ").trim();
+  const label = itemLabel(item, locale);
+  const words = (label || itemKeywords(item, locale)).split(/\s+/).filter(Boolean);
+  return [words.slice(0, label ? undefined : 3).join(" "), command].filter(Boolean).join(", ");
+}
+
+// Every palette's ids start with its own number, so two editors on a page
+// never share one.
+let palettes = 0;
+
+// Keys that move the focus among the tabs or the tiles.
+const MOVES = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
+
+// <lexxy-math-symbols>: the palette under the LaTeX input of lexxy-math's
+// editor. It writes into `input`, by default the editor's textarea.
+export class MathSymbolsPalette extends HTMLElement {
+  #buttons = new Map();
+  #current = null;
+  #input = null;
+  #mode = null;
+  #shown = [];
+  #stop = null;
+  #id = null;
+  #locale = null;
+  // The input whose caret and text the buttons above follow, and its text
+  // when the panel opened: Undo goes no further back than that.
+  #followed = null;
+  #opened = null;
+  // What it shows: the Lexxy editor's symbol set (see sets.js), read again
+  // at each reset; the whole catalog where there is none.
+  #set = FULL_SET;
+
+  connectedCallback() {
+    if (!this.firstChild) this.#build();
+  }
+
+  get input() {
+    return (
+      this.#input || this.closest("lexxy-math-editor")?.querySelector(".lexxy-math-editor__input")
+    );
+  }
+
+  set input(element) {
+    this.#input = element;
+    this.#watch();
+  }
+
+  // "inline" or "block": inline, the block-only entries (environments such as
+  // align) are shown but not inserted. By default the math editor's mode.
+  // The language it speaks: the nearest `lang` up from it (see localeOf),
+  // read again at each reset.
+  get locale() {
+    return this.#locale || localeOf(this);
+  }
+
+  get mode() {
+    return this.#mode || this.closest("lexxy-math-editor")?.dataset.mode || "block";
+  }
+
+  set mode(value) {
+    this.#mode = value;
+    this.#markDisabled();
+  }
+
+  // Back to the start each time the math editor opens: no query, the recent
+  // symbols if there are any, else the tab shown last (at first the set's
+  // first one, the basic one without a set). The set is read again: the
+  // editor's preset or attribute may have changed (a Turbo morph).
+  reset() {
+    this.#watch();
+    this.#applySet(editorSymbolSet(this.closest("lexxy-editor")));
+    this.#translate();
+    this.#search.value = "";
+    this.#opened = this.input?.value ?? null;
+    this.#help.hidden = !needsHelp(this.#set);
+    this.show(this.#startKey());
+    this.#revealTab();
+    this.#update();
+    this.#prepareInput();
+  }
+
+  // lexxy-math's own input, as the panel opens: a placeholder in the
+  // palette's language (lexxy-math's says "Type LaTeX..."), and the preview
+  // with its empty places shown (lexxy-math has just drawn it).
+  #prepareInput() {
+    const panel = this.closest("lexxy-math-editor");
+    const input = this.input;
+    if (!panel || !input?.matches(".lexxy-math-editor__input")) return;
+    input.placeholder = t("inputPlaceholder", {}, this.locale);
+    drawPreview(panel);
+  }
+
+  // The keys of the tabs the set has, in their order.
+  get #keys() {
+    return [
+      ...(this.#set.recent ? [RECENT.key] : []),
+      ...this.#set.categories.map((category) => category.key),
+      ...(this.#set.selected.length ? [SELECTED.key] : []),
+    ];
+  }
+
+  show(key) {
+    if (!this.#keys.includes(key)) key = this.#firstKey();
+    this.#current = key;
+    for (const tab of this.#tabs) {
+      const selected = tab.dataset.category === key;
+      tab.setAttribute("aria-selected", selected);
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    this.#grid.removeAttribute("aria-label");
+    this.#grid.setAttribute("aria-labelledby", this.#tabId(key));
+    this.#heading.textContent = this.#tabLabel(key, this.locale);
+    let items;
+    if (key === RECENT.key) items = this.#recentItems();
+    // Listed by hand: shown even where the catalog keeps them for the search.
+    else if (key === SELECTED.key) items = this.#set.selected;
+    else {
+      const category = this.#set.categories.find((each) => each.key === key);
+      items = category.items.filter((item) => !item.searchOnly);
+    }
+    this.#render(items, key !== RECENT.key);
+  }
+
+  get #search() {
+    return this.querySelector(".lexxy-math-symbols__search");
+  }
+
+  get #tabs() {
+    return this.querySelectorAll(".lexxy-math-symbols__tab");
+  }
+
+  get #tabList() {
+    return this.querySelector(".lexxy-math-symbols__tabs");
+  }
+
+  get #heading() {
+    return this.querySelector(".lexxy-math-symbols__heading");
+  }
+
+  get #grid() {
+    return this.querySelector(".lexxy-math-symbols__grid");
+  }
+
+  get #help() {
+    return this.querySelector(".lexxy-math-symbols__help");
+  }
+
+  #action(name) {
+    return this.querySelector(`.lexxy-math-symbols__${name}`);
+  }
+
+  // Ctrl+] in the LaTeX input moves its caret between a template's empty
+  // places (see moveToSlot); every other key stays lexxy-math's and the
+  // browser's (Tab still leads to the palette).
+  #watch() {
+    const input = this.input;
+    if (input && input !== this.#followed) {
+      this.#followed = input;
+      const update = () => this.#update();
+      for (const type of ["input", "keyup", "click", "select", "selectionchange", "focus"]) {
+        input.addEventListener(type, update);
+      }
+      // After lexxy-math's own listener, added when its panel was built.
+      input.addEventListener("input", () => {
+        const panel = this.closest("lexxy-math-editor");
+        if (panel && input.matches(".lexxy-math-editor__input")) drawPreview(panel);
+      });
+    }
+    if (!input || WATCHED.has(input)) return;
+    WATCHED.add(input);
+    input.setAttribute("aria-keyshortcuts", "Control+] Control+Shift+]");
+    input.addEventListener("keydown", (event) => {
+      if (event.isComposing || !isSlotKey(event)) return;
+      event.preventDefault();
+      moveToSlot(input, event.shiftKey);
+    });
+  }
+
+  #startKey() {
+    if (this.#set.recent && this.#recentItems().length) return RECENT.key;
+    const keys = this.#keys;
+    return this.#current && this.#current !== RECENT.key && keys.includes(this.#current)
+      ? this.#current
+      : this.#firstKey();
+  }
+
+  // The set's first tab after the recent one (the recent one if it has no other).
+  #firstKey() {
+    const keys = this.#keys;
+    return keys.find((key) => key !== RECENT.key) || keys[0];
+  }
+
+  // On a touch screen the tabs are one row that scrolls sideways: the tab the
+  // palette picks itself (as it opens) is scrolled into the bar's view. Not
+  // scrollIntoView, which may move the page (iOS Safari). The bar has no
+  // position of its own, so it and its tabs share an offsetParent.
+  #revealTab() {
+    const bar = this.#tabList;
+    const tab = bar?.querySelector(".lexxy-math-symbols__tab[aria-selected='true']");
+    if (!tab || bar.hidden || bar.scrollWidth <= bar.clientWidth) return;
+    const left = tab.offsetLeft - bar.offsetLeft;
+    if (left < bar.scrollLeft || left + tab.offsetWidth > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollLeft = left;
+    }
+  }
+
+  #tabLabel(key, locale) {
+    if (key === SELECTED.key && this.#set.label) return this.#set.label;
+    return categoryLabel(key, locale);
+  }
+
+  // Takes a new set: its tabs, its search, and the start afresh (the tab shown
+  // last and the grid's Tab stop were another set's). The tiles are kept.
+  #applySet(set) {
+    if (set.signature === this.#set?.signature) return;
+    this.#set = set;
+    this.#setStop(null);
+    this.#current = null;
+    this.#shown = [];
+    this.#buildTabs();
+    this.#search.hidden = !set.search;
+  }
+
+  #buildTabs() {
+    const tabs = this.#tabList;
+    const categories = [
+      ...(this.#set.recent ? [RECENT] : []),
+      ...this.#set.categories,
+      ...(this.#set.selected.length ? [SELECTED] : []),
+    ];
+    tabs.replaceChildren(
+      ...categories.map((category) => {
+        const tab = this.#button("lexxy-math-symbols__tab", category.icon);
+        tab.dataset.category = category.key;
+        tab.id = this.#tabId(category.key);
+        tab.tabIndex = -1;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-controls", `${this.#id}-panel`);
+        tab.addEventListener("click", () => {
+          this.#search.value = "";
+          this.show(category.key);
+        });
+        return tab;
+      }),
+    );
+    // A single tab says nothing the heading does not: the bar goes (the
+    // stylesheet hides .lexxy-math-symbols__tabs[hidden]).
+    tabs.hidden = categories.length < 2;
+    if (this.#locale) this.#labelTabs(this.#locale);
+  }
+
+  #labelTabs(locale) {
+    for (const tab of this.#tabs) {
+      const label = this.#tabLabel(tab.dataset.category, locale);
+      tab.title = label;
+      tab.setAttribute("aria-label", label);
+    }
+  }
+
+  #tabId(key) {
+    return `${this.#id}-tab-${key}`;
+  }
+
+  #build() {
+    this.#id = `lexxy-math-symbols-${++palettes}`;
+    const search = Object.assign(document.createElement("input"), {
+      type: "search",
+      className: "lexxy-math-symbols__search",
+      autocomplete: "off",
+      spellcheck: false,
+    });
+    search.setAttribute("aria-controls", `${this.#id}-panel`);
+    search.addEventListener("input", () => this.#filter());
+
+    const tabs = document.createElement("div");
+    tabs.className = "lexxy-math-symbols__tabs";
+    tabs.setAttribute("role", "tablist");
+
+    // The tab's name, the number of results, or why an entry did not go in.
+    // One Tab stop among the tabs (the selected one, or the last selected
+    // while a search shows its results); the arrows move between them.
+    const heading = document.createElement("div");
+    heading.className = "lexxy-math-symbols__heading";
+    heading.setAttribute("aria-live", "polite");
+
+    const grid = document.createElement("div");
+    grid.className = "lexxy-math-symbols__grid";
+    grid.id = `${this.#id}-panel`;
+    grid.setAttribute("role", "tabpanel");
+
+    // A click on the palette must not take the caret out of the LaTeX input
+    // (the search box is the one thing here that takes focus).
+    this.addEventListener("mousedown", (event) => {
+      if (event.target !== search) event.preventDefault();
+    });
+    this.addEventListener("keydown", (event) => this.#keydown(event));
+
+    // Above the search: on a phone the keyboard covers the panel's bottom.
+    const actions = document.createElement("div");
+    actions.className = "lexxy-math-symbols__actions";
+    const undo = this.#actionButton("undo", () => this.#undo());
+    const next = this.#actionButton("next", () => {
+      const input = this.input;
+      if (!input) return;
+      input.focus();
+      moveToSlot(input);
+      this.#update();
+    });
+    next.setAttribute("aria-keyshortcuts", "Control+]");
+    const done = this.#actionButton("done", () => this.#close());
+    actions.append(undo, next, done);
+
+    const help = document.createElement("p");
+    help.className = "lexxy-math-symbols__help";
+
+    this.append(actions, help, search, tabs, heading, grid);
+    this.#set = null;
+    this.#applySet(editorSymbolSet(this.closest("lexxy-editor")));
+    help.hidden = !needsHelp(this.#set);
+    this.#translate();
+    this.show(this.#startKey());
+    this.#revealTab();
+    this.#update();
+  }
+
+  #actionButton(name, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `lexxy-math-symbols__${name}`;
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") !== "true") action();
+    });
+    return button;
+  }
+
+  // Undo is there while the text differs from what the panel opened with
+  // (the browser does not say reliably what it would undo, and before the
+  // panel opened its steps are another formula's or the editor's); Next
+  // place while an empty place other than the caret's is left.
+  #update() {
+    const input = this.input;
+    const undo = this.#action("undo");
+    const next = this.#action("next");
+    if (!undo || !next) return;
+    const changed = !!input && this.#opened !== null && input.value !== this.#opened;
+    if (changed) undo.removeAttribute("aria-disabled");
+    else undo.setAttribute("aria-disabled", "true");
+    next.hidden = !input || !nextSlot(input);
+  }
+
+  // The browser's own undo, as Cmd/Ctrl+Z in the input: insertLatex leaves
+  // one step per insert. No further back than the panel's opening. Chrome
+  // and Safari keep one undo history for the page, so a word typed in the
+  // search since is undone first: it is put back, and undo goes on to the
+  // input's step. Any other element's step stops it (Firefox keeps a history
+  // per field and never gets there).
+  #undo() {
+    const input = this.input;
+    if (!input || input.value === this.#opened) return this.#update();
+    const search = this.#search;
+    const query = search.value;
+    input.focus();
+    for (let tries = 0; tries < 20; tries++) {
+      const before = input.value;
+      const searched = search.value;
+      if (!document.execCommand("undo") || input.value !== before) break;
+      if (search.value === searched) break;
+      input.focus();
+    }
+    if (search.value !== query) {
+      search.value = query;
+      this.#filter();
+    }
+    input.focus();
+    this.#update();
+  }
+
+  // Done: Escape in the input, which lexxy-math takes as "store and close"
+  // (an empty formula it removes, as it does on Escape).
+  #close() {
+    const input = this.input;
+    if (!input) return;
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  }
+
+  // Puts the texts in the language of the moment: the editor's `lang` may
+  // have changed since the last time. The tiles, named in the old language,
+  // are made again as they are shown.
+  #translate() {
+    const locale = localeOf(this);
+    if (locale === this.#locale) return;
+    this.#locale = locale;
+    this.#buttons.clear();
+    this.#shown = [];
+    this.#stop = null;
+    for (const [name, text, title] of [
+      ["undo", "undo", "undoTitle"],
+      ["next", "nextSlot", "nextSlotTitle"],
+      ["done", "done", "doneTitle"],
+    ]) {
+      const button = this.#action(name);
+      button.textContent = t(text, {}, locale);
+      button.title = t(title, {}, locale);
+    }
+    this.#help.textContent = t("help", {}, locale);
+    this.#search.placeholder = t("searchPlaceholder", {}, locale);
+    this.#search.setAttribute("aria-label", t("searchLabel", {}, locale));
+    this.#labelTabs(locale);
+  }
+
+  #button(className, latex, options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.innerHTML = renderMath(latex, options);
+    // The button's aria-label names it; KaTeX's MathML would say it again.
+    for (const child of button.children) child.setAttribute("aria-hidden", "true");
+    return button;
+  }
+
+  // An entry's button, made once and kept: KaTeX renders each symbol only
+  // the first time its category (or a search) shows it.
+  #itemButton(item) {
+    if (!this.#buttons.has(item)) {
+      const button = this.#button("lexxy-math-symbols__item", evenSize(item.preview), {
+        displayMode: item.display,
+      });
+      const width = item.preview.length;
+      if (item.preview !== item.insert && width > 12)
+        button.classList.add("lexxy-math-symbols__item--wide");
+      if (width > 40) button.classList.add("lexxy-math-symbols__item--wider");
+      if (item.display) button.classList.add("lexxy-math-symbols__item--display");
+      button.dataset.insert = item.insert;
+      button.tabIndex = -1;
+      const locale = this.locale;
+      button.setAttribute("aria-label", labelOf(item, locale));
+      button.title = [
+        itemLabel(item, locale),
+        [item.insert.replace(CARET, ""), ...item.aliases].join("   "),
+        item.display ? t("blockOnly", { button: quotedButton(locale) }, locale) : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      button.addEventListener("click", () => {
+        this.#setStop(item);
+        this.#choose(item);
+      });
+      this.#buttons.set(item, button);
+    }
+    return this.#buttons.get(item);
+  }
+
+  #allowed(item) {
+    return !item.display || this.mode === "block";
+  }
+
+  // Block-only entries stay visible (and focusable) inline, marked
+  // aria-disabled; the stylesheet dims them.
+  #markDisabled() {
+    for (const item of this.#shown) {
+      const button = this.#buttons.get(item);
+      if (this.#allowed(item)) button.removeAttribute("aria-disabled");
+      else button.setAttribute("aria-disabled", "true");
+    }
+  }
+
+  // The one tile the Tab key stops at in the grid: the first one each time
+  // the grid changes, then the one last moved to or chosen.
+  #setStop(item) {
+    if (this.#stop && this.#stop !== item) this.#buttons.get(this.#stop).tabIndex = -1;
+    this.#stop = item;
+    if (item) this.#buttons.get(item).tabIndex = 0;
+  }
+
+  #render(items, sorted) {
+    this.#setStop(null);
+    this.#shown = items;
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "lexxy-math-symbols__empty";
+      empty.textContent = t(sorted ? "nothingFound" : "recentEmpty", {}, this.locale);
+      this.#grid.replaceChildren(empty);
+    } else {
+      this.#grid.replaceChildren(...items.map((item) => this.#itemButton(item)));
+      this.#markDisabled();
+      this.#setStop(items[0]);
+    }
+    this.#grid.scrollTop = 0;
+  }
+
+  // Only what the set has: a list stored under its preset may hold what an
+  // earlier set of that preset had.
+  #recentItems() {
+    const pool = this.#set.pool === ITEMS ? null : new Set(this.#set.pool);
+    return recentInserts(recentKey(this.#set))
+      .map((insert) => BY_INSERT.get(insert))
+      .filter((item) => item && (!pool || pool.has(item)));
+  }
+
+  #filter() {
+    const query = this.#search.value.trim();
+    if (!query) return this.show(this.#current);
+    for (const tab of this.#tabs) {
+      tab.setAttribute("aria-selected", false);
+    }
+    this.#grid.removeAttribute("aria-labelledby");
+    this.#grid.setAttribute("aria-label", t("searchResults", {}, this.locale));
+    const results = search(query, this.locale, this.#set.pool);
+    this.#heading.textContent = t("resultCount", { count: results.length }, this.locale);
+    this.#render(results, true);
+  }
+
+  // Keys anywhere in the palette. lexxy-math closes its panel (Escape) and
+  // stores the formula (Escape, Ctrl/Cmd+Enter) on its textarea's keydown
+  // only, so those keys are handed to the textarea from here.
+  #keydown(event) {
+    if (event.isComposing) return;
+    const inSearch = event.target === this.#search;
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      this.#forward(event);
+    } else if (event.key === "Escape") {
+      if (inSearch && this.#search.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.#search.value = "";
+        this.show(this.#current);
+        this.input?.focus();
+      } else {
+        this.#forward(event);
+      }
+    } else if (event.key === "Enter" && inSearch) {
+      event.preventDefault();
+      const item = this.#shown.find((each) => this.#allowed(each));
+      if (item) this.#choose(item);
+      else if (this.#shown.length) this.#sayBlockOnly();
+    } else if (event.key === "ArrowDown" && inSearch) {
+      if (this.#shown.length) {
+        event.preventDefault();
+        this.#focusItem(this.#shown[0]).focus();
+      }
+    } else if (MOVES.has(event.key) && !event.altKey && !event.metaKey) {
+      const target = event.target.closest?.(".lexxy-math-symbols__tab, .lexxy-math-symbols__item");
+      const next = target?.matches(".lexxy-math-symbols__tab")
+        ? this.#nextTab(target, event.key)
+        : target && this.#nextItem(target, event.key, event.ctrlKey);
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+    }
+  }
+
+  // ←/→ with wrapping, Home/End. A tab is selected as the focus reaches it
+  // (automatic activation): a category shows at once, KaTeX renders each
+  // one only the first time.
+  #nextTab(tab, key) {
+    if (key === "ArrowUp" || key === "ArrowDown") return null;
+    const tabs = [...this.#tabs];
+    const at = tabs.indexOf(tab);
+    const next = {
+      ArrowLeft: tabs[(at - 1 + tabs.length) % tabs.length],
+      ArrowRight: tabs[(at + 1) % tabs.length],
+      Home: tabs[0],
+      End: tabs.at(-1),
+    }[key];
+    this.#search.value = "";
+    this.show(next.dataset.category);
+    return next;
+  }
+
+  // ←/→ the tile before or after in reading order; ↑/↓ the tile in the row
+  // above or below whose middle is nearest (tiles span 1 to 3 columns, so
+  // the rows are read from the layout, not counted); ↑ from the first row
+  // goes to the search. Home/End the row's first or last tile, with Ctrl
+  // the grid's.
+  #nextItem(button, key, ctrl) {
+    const buttons = this.#shown.map((item) => this.#buttons.get(item));
+    const at = buttons.indexOf(button);
+    if (at < 0) return null;
+    if (key === "ArrowLeft") return this.#focusItem(this.#shown[at - 1]);
+    if (key === "ArrowRight") return this.#focusItem(this.#shown[at + 1]);
+    if (ctrl && key === "Home") return this.#focusItem(this.#shown[0]);
+    if (ctrl && key === "End") return this.#focusItem(this.#shown.at(-1));
+
+    const rows = [];
+    let top = -Infinity;
+    for (const each of buttons) {
+      const box = each.getBoundingClientRect();
+      if (box.top > top + 1) rows.push([]);
+      top = Math.max(top, box.top);
+      rows.at(-1).push({ button: each, middle: box.left + box.width / 2 });
+    }
+    const row = rows.findIndex((tiles) => tiles.some((tile) => tile.button === button));
+    if (key === "Home") return this.#focusButton(rows[row][0].button);
+    if (key === "End") return this.#focusButton(rows[row].at(-1).button);
+
+    const other = rows[row + (key === "ArrowDown" ? 1 : -1)];
+    if (!other) return key === "ArrowUp" && !this.#search.hidden ? this.#search : null;
+    const box = button.getBoundingClientRect();
+    const middle = box.left + box.width / 2;
+    const nearest = other.reduce((best, tile) =>
+      Math.abs(tile.middle - middle) < Math.abs(best.middle - middle) ? tile : best,
+    );
+    return this.#focusButton(nearest.button);
+  }
+
+  // Makes an entry's tile the grid's Tab stop and returns it, to be focused.
+  #focusItem(item) {
+    if (!item) return null;
+    this.#setStop(item);
+    return this.#buttons.get(item);
+  }
+
+  #focusButton(button) {
+    return this.#focusItem(this.#shown.find((item) => this.#buttons.get(item) === button));
+  }
+
+  #forward(event) {
+    const input = this.input;
+    if (!input) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { key, ctrlKey, metaKey, shiftKey, altKey } = event;
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key,
+        ctrlKey,
+        metaKey,
+        shiftKey,
+        altKey,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }
+
+  // Why a block-only entry did not go in, in the heading (read out as it
+  // changes): with the toolbar's block formula button drawn where the text
+  // names it, so it can be found on the toolbar. Read as the button's name.
+  #sayBlockOnly() {
+    const locale = this.locale;
+    const [before, after] = t("blockOnly", {}, locale).split("{button}");
+    if (after === undefined) return (this.#heading.textContent = before);
+    const icon = document.createElement("span");
+    icon.className = "lexxy-math-symbols__button-icon";
+    icon.setAttribute("role", "img");
+    icon.setAttribute("aria-label", quotedButton(locale));
+    icon.innerHTML = MATH_BLOCK_ICON;
+    this.#heading.replaceChildren(before, icon, after);
+  }
+
+  #choose(item) {
+    if (!this.#allowed(item)) return this.#sayBlockOnly();
+    const input = this.input;
+    if (!input) return;
+    insertLatex(input, item.insert);
+    remember(item.insert, recentKey(this.#set));
+    helped = true;
+    this.#help.hidden = true;
+    this.#update();
+  }
+}
