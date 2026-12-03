@@ -1,0 +1,171 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero_dark.svg">
+    <img src="docs/readme/hero.svg" width="540" alt="A formula being built by clicking symbols in the palette">
+  </picture>
+</p>
+
+<h1 align="center">Lexxy Math Symbols</h1>
+
+A symbol palette for math formulas in the [Lexxy](https://github.com/basecamp/lexxy) editor.
+Click a symbol and it goes into the formula. No need to know LaTeX.
+
+It builds on [lexxy-math](https://github.com/CharlieLeee/lexxy-math). The saved HTML does not change.
+
+<!-- TODO: new screenshot (this one has no Done / Undo / Next blank buttons and an old search placeholder) -->
+<img src="docs/palette.png" width="100%" alt="The lexxy-math formula panel with the symbol palette">
+
+## What you get
+
+- **971 symbols in 18 tabs.** Everything KaTeX can draw. The first tab has what school uses most.
+- **Search** in Polish or English (the editor's language), or by LaTeX command: "pierwiastek",
+  "square root", `\sqrt`.
+- **Templates with blanks.** A fraction, a root, a matrix. Click **Next blank** (or press Ctrl+]) to jump
+  to the next empty place.
+- **Selected text goes inside.** Select `x+1`, click the root, get `\sqrt{x+1}`.
+- **Done** and **Undo** buttons.
+- **Recently used** symbols in the first tab.
+- **Two toolbar buttons:** a formula in the text, a formula on its own line.
+- Works on a **phone**, with the **keyboard** only, and with **screen readers**.
+
+## Install
+
+### Importmap
+
+```ruby
+# Gemfile
+gem "lexxy_math_symbols", github: "Xeross99/lexxy_math_symbols"
+```
+
+```ruby
+# config/importmap.rb
+pin "lexxy", to: "lexxy.js"
+pin "lexxy-math", to: "lexxy-math.js" # lexxy-math's standalone build in vendor/javascript
+```
+
+```js
+// app/javascript/lexxy_setup.js
+import { configure } from "lexxy";
+import MathSymbolsExtension from "lexxy_math_symbols";
+
+configure({
+  global: { extensions: [MathSymbolsExtension] },
+  default: { math: true },
+});
+```
+
+```erb
+<%# layout %>
+<%= stylesheet_link_tag "lexxy", "lexxy_math_symbols/palette" %>
+```
+
+`MathSymbolsExtension` replaces lexxy-math's `MathExtension`. Have your own extension?
+Then just `import "lexxy_math_symbols"`.
+
+### esbuild
+
+Point the `lexxy_math_symbols` alias at the gem's folder and add `nodePaths`, so `lexxy` and
+`lexxy-math` come from your app's `node_modules`:
+
+```js
+// esbuild.config.mjs
+alias: { lexxy_math_symbols: "<File.dirname(LexxyMathSymbols.javascript_path)>" },
+nodePaths: ["node_modules"],
+```
+
+From the command line: `NODE_PATH=node_modules esbuild … --alias:lexxy_math_symbols=<folder>`.
+
+Add the stylesheet as above.
+
+## Show only some symbols
+
+Good for pupils. Add `mathSymbols` to a Lexxy preset:
+
+```js
+configure({
+  global: { extensions: [MathSymbolsExtension] },
+  default: { math: true },
+  student: {
+    mathSymbols: {
+      categories: ["basic", "structures"], // whole tabs
+      symbols: ["\\le", "\\pi"], // single symbols, in one extra tab
+      search: true, // false: no search box
+      recent: true, // false: no "Recently used" tab
+    },
+  },
+});
+```
+
+```erb
+<%= form.rich_textarea :body, preset: "student" %>
+```
+
+Editors without the preset still show everything.
+
+| Key | Tab |
+|---|---|
+| `basic` | Basics |
+| `structures` | Fractions, powers, roots |
+| `greek` | Greek letters |
+| `delimiters` | Brackets |
+| `functions` | Functions |
+| `matrices` | Matrices and systems |
+| `bigops` | Sums and integrals |
+| `relations` | Relations |
+| `binary` | Operations |
+| `sets` | Sets and logic |
+| `arrows` | Arrows |
+| `accents` | Hats, bars and dots over letters |
+| `fonts` | Fonts and text |
+| `misc` | Dots, angles, shapes and more |
+| `negated` | Crossed-out signs |
+| `letters` | The number e and special letters |
+| `spacing` | Space between symbols |
+| `styles` | Colors, boxes and strike-outs |
+
+> [!NOTE]
+> This limits the palette, not what can be typed. A pupil can still type any LaTeX by hand.
+
+## Languages
+
+Polish (`pl`) and English (`en`) are built in. The palette follows the nearest `lang` attribute:
+on the editor, else on `<html>`. No `lang` at all means Polish. Every symbol has a Polish and an English
+name.
+
+Add another language with `registerLocale`. Anything you leave out falls back to English.
+
+```js
+import { registerLocale } from "lexxy_math_symbols";
+
+registerLocale("de", {
+  strings: { searchPlaceholder: "Suchen: Wurzel, Bruch, Alpha…" },
+  categories: { basic: "Grundlagen" },
+  keywords: { "\\sqrt{}": "Wurzel" },
+});
+```
+
+All the keys are in [`locales/en.js`](app/javascript/lexxy_math_symbols/locales/en.js).
+
+## Keyboard
+
+| Keys | What it does |
+|---|---|
+| Tab | Formula box → search → tabs → symbols |
+| Arrows | Move between tabs and symbols |
+| Enter | Insert the symbol (in search: the first result) |
+| Ctrl+] / Ctrl+Shift+] | Next / previous blank |
+| Ctrl+Z / Cmd+Z | Undo |
+| Esc | Clear the search, then save and close |
+| Ctrl+Enter / Cmd+Enter | Save and close |
+
+## Development
+
+```sh
+bin/test             # tests
+yarn check-catalog   # does the catalog cover KaTeX?
+bin/check-package    # does the gem have all its files?
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
