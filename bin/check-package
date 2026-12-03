@@ -1,0 +1,38 @@
+#!/usr/bin/env ruby
+# Builds the gem as Bundler would install it and checks it carries what a
+# host loads: the stylesheet, every module of the extension, the importmap
+# pins, and that javascript_path exists.
+require "rubygems/package"
+require "tmpdir"
+
+root = File.expand_path("..", __dir__)
+spec = Dir.chdir(root) { Gem::Specification.load("lexxy_math_symbols.gemspec") }
+abort "the gemspec does not load" unless spec
+
+files = spec.files
+required = %w[
+  lib/lexxy_math_symbols.rb
+  lib/lexxy_math_symbols/engine.rb
+  lib/lexxy_math_symbols/version.rb
+  config/importmap.rb
+  app/assets/stylesheets/lexxy_math_symbols/palette.css
+]
+modules = Dir.chdir(root) { Dir["app/javascript/lexxy_math_symbols/**/*.js"] }
+abort "no JavaScript modules found" if modules.empty?
+missing = (required + modules).reject { |file| files.include?(file) }
+abort "the gem leaves out: #{missing.join(", ")}" if missing.any?
+
+stray = files.grep(%r{\A(test|node_modules|script|tmp)/})
+abort "the gem carries files a host never loads: #{stray.first(5).join(", ")}" if stray.any?
+
+Dir.mktmpdir do |dir|
+  path = Dir.chdir(root) { Gem::Package.build(spec, true) }
+  File.rename(File.join(root, path), File.join(dir, path))
+  package = Gem::Package.new(File.join(dir, path))
+  abort "the built gem's file list differs from the gemspec" unless package.contents.sort == files.sort
+
+  $LOAD_PATH.unshift(File.join(root, "lib"))
+  require "lexxy_math_symbols"
+  abort "LexxyMathSymbols.javascript_path does not exist" unless File.exist?(LexxyMathSymbols.javascript_path)
+  puts "#{path}: #{files.size} files, #{modules.size} modules, javascript_path ok"
+end

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Runs the gem's tests: every test, or the files given. HEADLESS Chrome
+# always; nothing is built, the dummy app loads the source through importmap.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [ "$#" -eq 0 ]; then
+  set -- test/*_test.rb test/system/*_test.rb
+fi
+exec bundle exec ruby -Itest -e 'ARGV.each { |file| require File.expand_path(file) }' -- "$@"

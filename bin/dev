@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The dummy app in development, to try the palette by hand:
+# http://localhost:3001 opens a text with a few formulas in the editor.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export RAILS_ENV=development
+bundle exec ruby -e '
+  require "./test/dummy/config/environment"
+  ActiveRecord::Schema.verbose = false
+  load "test/dummy/db/schema.rb" unless ActiveRecord::Base.connection.table_exists?(:texts)
+  Text.first || Text.create!(body: <<~HTML)
+    <p>Pole koła to <span class="math-inline" data-math="\\pi r^2">$\\pi r^2$</span>, a wzór na deltę:</p>
+    <div class="math-block" data-math="\\Delta = b^2 - 4ac">$$\\Delta = b^2 - 4ac$$</div>
+    <p>Kliknij wzór albo przycisk w pasku narzędzi, żeby otworzyć paletę.</p>
+  HTML
+'
+exec bundle exec puma test/dummy/config.ru -p "${PORT:-3001}"
