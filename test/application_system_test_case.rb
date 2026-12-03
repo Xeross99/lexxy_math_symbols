@@ -1,4 +1,20 @@
 require "test_helper"
+require "capybara"
+require "capybara/selenium/driver"
+
+# After each test Capybara 3.40 clears cookies and localStorage with
+# Storage.clearDataForOrigin for the origin "*", which Chrome 158 refuses
+# ("* is not a valid URL"): the test fails in teardown and the next one starts
+# with the last one's storage. Clear the test server's origin instead.
+module ClearTheTestServersStorage
+  def execute_cdp(command, **params)
+    if command == "Storage.clearDataForOrigin" && params[:origin] == "*"
+      params = params.merge(origin: Capybara.current_session.server.base_url)
+    end
+    super(command, **params)
+  end
+end
+Capybara::Selenium::Driver::ChromeDriver.prepend(ClearTheTestServersStorage)
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   CHROME_OPTIONS = ->(option) do
