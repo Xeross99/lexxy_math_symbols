@@ -34,7 +34,7 @@ It builds on [lexxy-math](https://github.com/CharlieLeee/lexxy-math). The saved 
 
 ```ruby
 # Gemfile
-gem "lexxy_math_symbols", github: "Xeross99/lexxy_math_symbols"
+gem "lexxy_math_symbols"
 ```
 
 ```ruby
