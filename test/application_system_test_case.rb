@@ -1,6 +1,7 @@
 require "test_helper"
 require "capybara"
 require "capybara/selenium/driver"
+require "selenium-webdriver"
 
 # After each test Capybara 3.40 clears cookies and localStorage with
 # Storage.clearDataForOrigin for the origin "*", which Chrome 158 refuses
@@ -15,6 +16,20 @@ module ClearTheTestServersStorage
   end
 end
 Capybara::Selenium::Driver::ChromeDriver.prepend(ClearTheTestServersStorage)
+
+# Chrome 158 reports an element that left the page while Capybara looked at it
+# as an "unknown error" ("Node with given id does not belong to the document"),
+# not as a stale element, so Capybara fails instead of finding it again. Call
+# it what it is.
+module StaleNodeIsStale
+  def execute(...)
+    super
+  rescue Selenium::WebDriver::Error::UnknownError => error
+    raise unless error.message.include?("does not belong to the document")
+    raise Selenium::WebDriver::Error::StaleElementReferenceError, error.message
+  end
+end
+Selenium::WebDriver::Remote::Bridge.prepend(StaleNodeIsStale)
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   CHROME_OPTIONS = ->(option) do
