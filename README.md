@@ -12,8 +12,7 @@ Click a symbol and it goes into the formula. No need to know LaTeX.
 
 It builds on [lexxy-math](https://github.com/CharlieLeee/lexxy-math). The saved HTML does not change.
 
-<!-- TODO: new screenshot (this one has no Done / Undo / Next blank buttons and an old search placeholder) -->
-<img src="docs/palette.png" width="100%" alt="The lexxy-math formula panel with the symbol palette">
+<img src="docs/palette.png" width="100%" alt="The formula panel: the quadratic formula being written, an empty box marking the missing denominator, and the symbol palette below">
 
 ## What you get
 
