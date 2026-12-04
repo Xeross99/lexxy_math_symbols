@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lexxy Math Symbols: try it</title>
+    <meta
+      name="description"
+      content="Try the math symbol palette for the Lexxy editor in your browser."
+    />
+    <link rel="stylesheet" href="vendor/lexxy.css" />
+    <link rel="stylesheet" href="palette.css" />
+    <!-- importmap -->
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        line-height: 1.5;
+        color: oklch(20% 0 0);
+        background: oklch(99% 0 0);
+      }
+      main {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 32px 16px 64px;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 1.8rem;
+      }
+      h2 {
+        margin: 40px 0 4px;
+        font-size: 1.2rem;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      .lead {
+        color: oklch(40% 0 0);
+      }
+      .links,
+      .language {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        margin: 8px 0;
+      }
+      .language a[aria-current] {
+        font-weight: 600;
+        color: inherit;
+        text-decoration: none;
+      }
+      ol {
+        padding-left: 1.4em;
+      }
+      lexxy-editor {
+        display: block;
+        min-height: 160px;
+        margin-top: 12px;
+      }
+      details {
+        margin-top: 12px;
+      }
+      summary {
+        cursor: pointer;
+      }
+      pre {
+        white-space: pre-wrap;
+        word-break: break-word;
+        font-size: 0.85rem;
+        background: oklch(96% 0 0);
+        border-radius: 6px;
+        padding: 12px;
+      }
+      code {
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Lexxy Math Symbols</h1>
+      <p class="lead">
+        A symbol palette for math formulas in the
+        <a href="https://github.com/basecamp/lexxy">Lexxy</a> editor. Click a symbol and it goes
+        into the formula. No need to know LaTeX.
+      </p>
+      <p class="links">
+        <a href="https://github.com/Xeross99/lexxy_math_symbols">GitHub</a>
+        <a href="https://rubygems.org/gems/lexxy_math_symbols">RubyGems</a>
+      </p>
+      <p class="language">
+        Palette language:
+        <a href="?lang=en" data-lang="en">English</a>
+        <a href="?lang=pl" data-lang="pl">Polski</a>
+      </p>
+
+      <h2>Try it</h2>
+      <ol>
+        <li>
+          Click a formula in the text, or the <strong>(x)</strong> button in the toolbar (on a phone
+          it is under <strong>•••</strong>).
+        </li>
+        <li>Click symbols in the palette. A fraction or a root leaves empty boxes to fill.</li>
+        <li>Click <strong>Done</strong>, or click outside the panel.</li>
+      </ol>
+      <div id="full-slot"></div>
+      <details>
+        <summary>Saved HTML</summary>
+        <pre id="full-html"></pre>
+      </details>
+
+      <h2>A smaller set, for pupils</h2>
+      <p>
+        The same palette with a few tabs and symbols only, set in a Lexxy preset. Editors without
+        the preset still show everything.
+      </p>
+      <div id="pupil-slot"></div>
+      <details>
+        <summary>Its configuration</summary>
+        <pre id="pupil-config"></pre>
+      </details>
+    </main>
+
+    <script type="module">
+      import { configure } from "lexxy";
+      import MathSymbolsExtension from "lexxy_math_symbols";
+
+      const lang = new URLSearchParams(location.search).get("lang") === "pl" ? "pl" : "en";
+      document
+        .querySelector(`.language a[data-lang="${lang}"]`)
+        .setAttribute("aria-current", "page");
+
+      const pupil = {
+        mathSymbols: {
+          categories: ["structures", "greek"],
+          symbols: ["\\pi", "\\le", "\\ge", "\\ne", "\\cdot", "\\angle"],
+        },
+      };
+
+      configure({
+        global: { extensions: [MathSymbolsExtension] },
+        // No server here: no uploads.
+        default: { math: true, attachments: false },
+        pupil,
+      });
+
+      const content = {
+        en: {
+          full:
+            '<p>The area of a circle is <span class="math-inline" data-math="\\pi r^2"></span>.</p>' +
+            "<p>The roots of a quadratic equation are:</p>" +
+            '<div class="math-block" data-math="x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}"></div>' +
+            "<p>Write your own formula here: </p>",
+          pupil: "<p>Add a formula: </p>",
+        },
+        pl: {
+          full:
+            '<p>Pole koła to <span class="math-inline" data-math="\\pi r^2"></span>.</p>' +
+            "<p>Pierwiastki równania kwadratowego:</p>" +
+            '<div class="math-block" data-math="x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}"></div>' +
+            "<p>Tu wpisz swój wzór: </p>",
+          pupil: "<p>Dodaj wzór: </p>",
+        },
+      }[lang];
+
+      // Made after configure(), so that each editor starts with its preset,
+      // language and text.
+      for (const id of ["full", "pupil"]) {
+        const editor = document.createElement("lexxy-editor");
+        editor.id = id;
+        editor.className = "lexxy-content";
+        editor.setAttribute("lang", lang);
+        editor.setAttribute("value", content[id]);
+        if (id === "pupil") editor.setAttribute("preset", "pupil");
+        document.getElementById(`${id}-slot`).replaceWith(editor);
+      }
+
+      document.getElementById("pupil-config").textContent =
+        `configure({\n  ...,\n  pupil: ${JSON.stringify(pupil, null, 2).replace(/\n/g, "\n  ")},\n});`;
+
+      const full = document.getElementById("full");
+      const showHtml = () => (document.getElementById("full-html").textContent = full.value);
+      full.addEventListener("lexxy:change", showHtml);
+      full.addEventListener("lexxy:initialize", showHtml);
+    </script>
+  </body>
+</html>

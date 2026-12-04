@@ -1,0 +1,42 @@
+#!/usr/bin/env ruby
+# Builds the GitHub Pages demo (demo/index.html) into a folder of static files:
+# the gem's JavaScript and stylesheet, Lexxy's build from the lexxy gem,
+# lexxy-math's standalone build (the dummy app's copy) and an import map.
+#
+#   bin/build-demo [folder]   # default: _site
+require "bundler/setup"
+require "fileutils"
+require "json"
+
+root = File.expand_path("..", __dir__)
+out = File.expand_path(ARGV[0] || "_site", root)
+lexxy = Gem.loaded_specs.fetch("lexxy").full_gem_path
+activestorage = Gem.loaded_specs.fetch("activestorage").full_gem_path
+
+FileUtils.rm_rf(out)
+FileUtils.mkdir_p("#{out}/vendor")
+
+FileUtils.cp_r("#{root}/app/javascript/lexxy_math_symbols", out)
+FileUtils.cp("#{root}/app/assets/stylesheets/lexxy_math_symbols/palette.css", out)
+FileUtils.cp("#{lexxy}/app/assets/javascript/lexxy.min.js", "#{out}/vendor/lexxy.js")
+FileUtils.cp(Dir["#{lexxy}/app/assets/stylesheets/*.css"], "#{out}/vendor")
+FileUtils.cp("#{root}/test/dummy/vendor/javascript/lexxy-math.js", "#{out}/vendor")
+FileUtils.cp("#{activestorage}/app/assets/javascripts/activestorage.esm.js", "#{out}/vendor")
+
+# Modules import each other by pin ("lexxy_math_symbols/catalog"): one entry each.
+modules = Dir.chdir(out) { Dir["lexxy_math_symbols/**/*.js"].sort }
+imports = {
+  "lexxy" => "./vendor/lexxy.js",
+  "lexxy-math" => "./vendor/lexxy-math.js",
+  "@rails/activestorage" => "./vendor/activestorage.esm.js",
+  "lexxy_math_symbols" => "./lexxy_math_symbols/index.js"
+}
+modules.each { |path| imports[path.delete_suffix(".js")] = "./#{path}" }
+importmap = %(<script type="importmap">\n#{JSON.pretty_generate(imports: imports)}\n</script>)
+
+html = File.read("#{root}/demo/index.html")
+abort "demo/index.html has no <!-- importmap -->" unless html.include?("<!-- importmap -->")
+File.write("#{out}/index.html", html.sub("<!-- importmap -->", importmap))
+File.write("#{out}/.nojekyll", "")
+
+puts "#{out}: #{modules.size} modules"

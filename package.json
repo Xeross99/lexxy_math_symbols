@@ -5,8 +5,8 @@
   "description": "Development tools of the gem: KaTeX's source for the catalog's coverage check, and prettier.",
   "scripts": {
     "check-catalog": "node script/check_catalog.mjs",
-    "lint": "prettier --check \"app/**/*.{js,css}\" \"script/**/*.mjs\" \"test/dummy/app/javascript/**/*.js\"",
-    "format": "prettier --write \"app/**/*.{js,css}\" \"script/**/*.mjs\" \"test/dummy/app/javascript/**/*.js\""
+    "lint": "prettier --check \"app/**/*.{js,css}\" \"script/**/*.mjs\" \"test/dummy/app/javascript/**/*.js\" demo/index.html",
+    "format": "prettier --write \"app/**/*.{js,css}\" \"script/**/*.mjs\" \"test/dummy/app/javascript/**/*.js\" demo/index.html"
   },
   "devDependencies": {
     "katex": "0.18.4",
