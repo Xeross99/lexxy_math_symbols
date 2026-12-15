@@ -458,6 +458,58 @@ lexxy-math-symbols {
    as a real \square. */
 .lexxy-math-editor__preview .lexxy-math-symbols__slot {
   color: var(--lexxy-color-ink-lighter);
+  cursor: text;
+}
+
+/* A click on a square puts the caret in its place: KaTeX's layers above it
+   (a fraction's parts) let the press through. */
+.lexxy-math-editor__preview:has(.lexxy-math-symbols__slot, .lexxy-math-symbols__field) .katex * {
+  pointer-events: none;
+}
+
+.lexxy-math-editor__preview .katex .lexxy-math-symbols__slot {
+  pointer-events: auto;
+}
+
+/* A filled place of a template (a numerator, a root's content): a light frame
+   over it, drawn by palette.js; a click there puts the caret at its end. The
+   frames let the press through to the preview, which finds the place. */
+.lexxy-math-editor__preview:has(.lexxy-math-symbols__field) {
+  position: relative;
+  isolation: isolate;
+  cursor: text;
+}
+
+/* Under the formula (z-index within the preview), so a frame's edge never
+   hides a fraction's line or a root's bar. */
+.lexxy-math-symbols__field {
+  position: absolute;
+  z-index: -1;
+  border: 1px solid var(--lexxy-color-ink-lightest);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* The place the caret is in: what is typed goes there. */
+.lexxy-math-editor__preview .lexxy-math-symbols__slot.lexxy-math-symbols--current {
+  color: var(--lexxy-color-accent-dark);
+}
+
+/* Frames in frames: an outer place's frame (a numerator round a root) only
+   while the caret is in it, and then without the frames inside it. */
+.lexxy-math-symbols__field[data-outer]:not(.lexxy-math-symbols--current),
+.lexxy-math-symbols__field.lexxy-math-symbols--inner {
+  border-color: transparent;
+}
+
+.lexxy-math-symbols__field.lexxy-math-symbols--current {
+  border-color: var(--lexxy-color-accent-dark);
+  background: var(--lexxy-color-accent-lightest);
+}
+
+/* A click on a square puts the caret in its place. */
+.lexxy-math-editor__preview .lexxy-math-symbols__slot:hover {
+  color: var(--lexxy-color-accent-dark);
 }
 
 /* The toolbar button's icon inside the block-only message. */
@@ -469,4 +521,37 @@ lexxy-math-symbols {
 .lexxy-math-symbols__button-icon svg {
   inline-size: 1.2em;
   block-size: 1.2em;
+}
+
+/* The LaTeX code, hidden (the default, "Show code" shows it): out of sight but
+   still the focused field that takes the typing. 16px: iOS zooms into a
+   smaller field it focuses. The preview shows that it has the focus. */
+lexxy-math-editor[data-code="hidden"] .lexxy-math-editor__input {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  overflow: hidden;
+  resize: none;
+  pointer-events: none;
+  font-size: 16px;
+}
+
+lexxy-math-editor[data-code="hidden"] .lexxy-math-editor__preview {
+  border: 1px solid var(--lexxy-color-ink-lighter);
+  border-radius: var(--lexxy-radius);
+  cursor: text;
+  min-block-size: 3em;
+  padding: 1ch;
+}
+
+lexxy-math-editor[data-code="hidden"]:has(.lexxy-math-editor__input:focus)
+  .lexxy-math-editor__preview {
+  outline: var(--lexxy-focus-ring-size, 2px) solid
+    var(--lexxy-focus-ring-color, var(--lexxy-color-accent-dark));
+  outline-offset: var(--lexxy-focus-ring-offset, 0);
 }

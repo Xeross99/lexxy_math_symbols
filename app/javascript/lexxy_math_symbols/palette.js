@@ -55,11 +55,20 @@ export function insertLatex(input, insert) {
   // setRangeText, which leaves no undo step, only where insertText fails.
   input.focus();
   input.setSelectionRange(start, end);
-  if (!document.execCommand("insertText", false, text)) {
+  // Safari may answer true and change nothing (inside a beforeinput): the
+  // text is checked, not the answer.
+  const before = input.value;
+  if (
+    !editing(input, () => document.execCommand("insertText", false, text)) ||
+    input.value === before
+  ) {
     input.setRangeText(text, start, end, "end");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
   input.setSelectionRange(start + caret, start + caret);
+  // A caret moved by script fires no event of its own: the palette marks its
+  // place in the preview on this one.
+  input.dispatchEvent(new Event("select", { bubbles: true }));
 }
 
 // The empty places a template leaves to be filled: an empty {} or [], an
@@ -69,7 +78,13 @@ export function insertLatex(input, insert) {
 const INFIX = String.raw`\\(?:over|choose|atop|brace|brack)(?![a-zA-Z])|\\above\{[^}]*\}`;
 const OPENS = String.raw`\\begin\{[a-zA-Z*]+\}(?:\[[^\]]*\]|\{[^}]*\})*|(?<!\\)&=?|\\\\|(?<!\\)\{|${INFIX}`;
 const CLOSES = String.raw`(?<!\\)&|\\\\|\\end\{|(?<!\\)\}|${INFIX}`;
-const CELL = new RegExp(String.raw`(${OPENS})(\s*)(?=${CLOSES})|(?<!\\)(\[)(\s*)(?=\])`, "g");
+// Blank: white space, or spacing only (`\ `, `\,`, `\quad`, `~`…), which
+// draws nothing either.
+const BLANK = String.raw`(?:\s|\\[ ,:;!>]|\\q?quad(?![a-zA-Z])|(?<!\\)~)*`;
+const CELL = new RegExp(
+  String.raw`(${OPENS})(${BLANK})(?=${CLOSES})|(?<!\\)(\[)(${BLANK})(?=\])`,
+  "g",
+);
 
 export function slotsOf(value) {
   const slots = new Map();
@@ -77,89 +92,375 @@ export function slotsOf(value) {
     const opening = match[1] ?? match[3];
     const blank = match[2] ?? match[4];
     const start = match.index + opening.length;
-    const at = blank ? start + 1 : start;
+    // Into a blank of white space; before spacing (`\ `), not inside it.
+    const at = /^\s+$/.test(blank) ? start + 1 : start;
     slots.set(at, { start, end: start + blank.length, at });
   }
   return [...slots.values()].sort((a, b) => a.at - b.at);
 }
 
-// The preview with its empty places shown: lexxy-math draws `\frac{}{}` as
-// a bare line, which looks as if nothing went in. Each empty place (see
+// The preview with a template's places shown. lexxy-math draws `\frac{}{}`
+// as a bare line, which looks as if nothing went in: each empty place (see
 // slotsOf; not an empty [], an optional argument such as \sqrt[]{}'s index)
-// gets a square in a colour of its own, which `markSlots` turns into a class.
-// Inside \text{} the square needs math mode ($…$); where it breaks the formula
-// (a colour's or an environment's name, a dimension) the place stays empty.
-// Null where there is no empty place or the formula fails anyway: the preview
-// stays lexxy-math's. Only the preview: the input's text never changes.
-const SLOT_COLOR = "#0a0b0c";
-const SLOT_MARK = String.raw`\textcolor{${SLOT_COLOR}}{\square}`;
-const SLOT_MARKS = [SLOT_MARK, `$${SLOT_MARK}$`];
+// gets a square. A filled one (a non-empty {} argument, see filledPlacesOf: `2a`
+// in \frac{…}{2a}) gets a light frame. A click on either puts the caret
+// there (`placeAt`), so a place is filled or changed without finding it in
+// the LaTeX.
+//
+// Each place is marked by a colour of its own, its number in the last two
+// digits (#0a0bNN a square, #0a0cNN a frame's content), which `markPlaces`
+// turns into classes after KaTeX has drawn it. Inside \text{} a square needs
+// math mode ($…$); where a mark breaks the formula (a colour's or an
+// environment's name, a dimension) the place stays unmarked. Null where there
+// is no place or the formula fails anyway: the preview stays lexxy-math's.
+// Only the preview: the input's text never changes.
+const SLOT_COLOR = "#0a0b";
+const FIELD_COLOR = "#0a0c";
+const MARK_COLOR = /#0a0[bc][0-9a-f]{2}/i;
+const hex = (at) => at.toString(16).padStart(2, "0");
+const slotMark = (at) => String.raw`\textcolor{${SLOT_COLOR}${hex(at)}}{\square}`;
+
+// The empty places the preview shows a square for (an empty [] has none).
+function shownSlotsOf(value) {
+  return slotsOf(value).filter((slot) => value[slot.start - 1] !== "[");
+}
+
+// The filled places: every {…} with something in it (not blank, see BLANK),
+// but the names after
+// \begin and \end. Each is { start, end }: its content, between the braces.
+export function filledPlacesOf(value) {
+  const fields = [];
+  const open = [];
+  for (let at = 0; at < value.length; at++) {
+    const char = value[at];
+    if (char === "\\") {
+      at++;
+      continue;
+    }
+    if (char === "{") open.push(at);
+    if (char === "}" && open.length) {
+      const brace = open.pop();
+      const named = /\\(?:begin|end)\s*$/.test(value.slice(0, brace));
+      const content = value.slice(brace + 1, at);
+      if (!named && !new RegExp(`^${BLANK}$`).test(content)) {
+        fields.push({ start: brace + 1, end: at });
+      }
+    }
+  }
+  return fields.sort((a, b) => a.start - b.start);
+}
 
 export function previewLatex(value, render = renderMath, options = {}) {
-  const slots = slotsOf(value).filter((slot) => value[slot.start - 1] !== "[");
-  if (!slots.length) return null;
+  const places = [
+    ...shownSlotsOf(value)
+      .slice(0, 256)
+      .map((slot, at) => ({
+        ...slot,
+        color: `${SLOT_COLOR}${hex(at)}`,
+        marks: [slotMark(at), `$${slotMark(at)}$`],
+      })),
+    ...filledPlacesOf(value)
+      .slice(0, 256)
+      .map((field, at) => ({ ...field, color: `${FIELD_COLOR}${hex(at)}`, wraps: true })),
+  ];
+  if (!places.length) return null;
   // KaTeX's red for what it cannot read (a command unknown in text mode), and
-  // the squares it draws: an argument it ignores (\genfrac's delimiter) has none.
+  // the marks it draws: an argument it ignores (\genfrac's delimiter) has none.
   const read = (latex) => {
     const html = render(latex, options);
     if (html.includes("katex-error")) return null;
     return {
       failed: html.split("#cc0000").length,
-      shown: html.split(`color:${SLOT_COLOR}`).length - 1,
+      shown: new Set(
+        [...html.matchAll(new RegExp(`color:(${MARK_COLOR.source})`, "gi"))].map((match) =>
+          match[1].toLowerCase(),
+        ),
+      ),
     };
   };
   const plain = read(value);
   if (!plain) return null;
-  const fill = (marks) => {
+  // Edits from the end, so that each one's place is still where it was; at
+  // one position a frame's closing brace goes before an opening, an opening
+  // before a square, an outer frame's opening before an inner one's.
+  const fill = (chosen) => {
+    const edits = [];
+    places.forEach((place, at) => {
+      if (!chosen[at]) return;
+      if (place.wraps) {
+        edits.push({ at: place.end, end: place.end, text: "}", rank: 0, size: 0 });
+        edits.push({
+          at: place.start,
+          end: place.start,
+          text: String.raw`\textcolor{${place.color}}{`,
+          rank: 1,
+          size: place.end - place.start,
+        });
+      } else {
+        edits.push({ at: place.start, end: place.end, text: chosen[at], rank: 2, size: 0 });
+      }
+    });
+    edits.sort((a, b) => b.at - a.at || b.rank - a.rank || a.size - b.size);
     let text = value;
-    for (let at = slots.length - 1; at >= 0; at--) {
-      const { start, end } = slots[at];
-      if (marks[at]) text = `${text.slice(0, start)}${marks[at]}${text.slice(end)}`;
-    }
+    for (const edit of edits) text = text.slice(0, edit.at) + edit.text + text.slice(edit.end);
     return text;
   };
-  const fits = (marks) => {
-    const marked = read(fill(marks));
-    return marked && marked.failed <= plain.failed && marked.shown === marks.filter(Boolean).length;
+  const fits = (chosen) => {
+    const marked = read(fill(chosen));
+    return (
+      marked &&
+      marked.failed <= plain.failed &&
+      places.every((place, at) => !chosen[at] || marked.shown.has(place.color))
+    );
   };
-  const marks = slots.map(() => SLOT_MARK);
-  if (fits(marks)) return fill(marks);
+  const choicesOf = (place) => (place.wraps ? [true] : place.marks);
+  const chosen = places.map((place) => choicesOf(place)[0]);
+  if (fits(chosen)) return fill(chosen);
   // One place at a time: the first mark that keeps the formula whole and
   // shows, else none.
-  marks.fill(null);
-  slots.forEach((slot, at) => {
-    marks[at] = SLOT_MARKS.find((mark) => {
-      marks[at] = mark;
-      return fits(marks);
-    });
+  chosen.fill(null);
+  places.forEach((place, at) => {
+    chosen[at] =
+      choicesOf(place).find((mark) => {
+        chosen[at] = mark;
+        return fits(chosen);
+      }) ?? null;
   });
-  return marks.some(Boolean) ? fill(marks) : null;
+  return chosen.some(Boolean) ? fill(chosen) : null;
 }
 
-// KaTeX's squares (by their colour) become `.lexxy-math-symbols__slot`, to be
-// coloured by the stylesheet; MathML reads them as an empty place.
-function markSlots(preview) {
-  for (const element of preview.querySelectorAll(`[style*="${SLOT_COLOR}"]`)) {
+// KaTeX's marks (by their colour) become `.lexxy-math-symbols__slot` (with
+// `data-slot`) for a square, and a frame for a filled place: one box over all
+// it drew of the place (KaTeX colours each piece, there is no element round
+// it), with the places inside it. MathML reads neither.
+function markPlaces(preview, value) {
+  const pieces = new Map();
+  for (const element of preview.querySelectorAll(
+    `[style*="${SLOT_COLOR}"], [style*="${FIELD_COLOR}"]`,
+  )) {
+    const color = element.getAttribute("style").match(MARK_COLOR)?.[0].toLowerCase();
     element.style.removeProperty("color");
-    element.classList.add("lexxy-math-symbols__slot");
+    if (!color) continue;
+    const at = parseInt(color.slice(-2), 16);
+    if (color.startsWith(SLOT_COLOR)) {
+      element.classList.add("lexxy-math-symbols__slot");
+      element.dataset.slot = at;
+    } else {
+      pieces.set(at, [...(pieces.get(at) || []), element]);
+    }
   }
-  for (const element of preview.querySelectorAll(`[mathcolor="${SLOT_COLOR}"]`)) {
+  for (const element of preview.querySelectorAll(
+    `[mathcolor^="${SLOT_COLOR}"], [mathcolor^="${FIELD_COLOR}"]`,
+  )) {
     element.removeAttribute("mathcolor");
   }
+
+  framePlaces(preview, value, pieces);
+  // KaTeX's stylesheet and fonts may come after the first drawing (a CDN):
+  // the frames follow the formula's size.
+  const formula = preview.querySelector(".katex-html") || preview.firstElementChild;
+  RESIZES.get(preview)?.disconnect();
+  if (formula && window.ResizeObserver) {
+    const observer = new ResizeObserver(() => framePlaces(preview, value, pieces));
+    observer.observe(formula);
+    RESIZES.set(preview, observer);
+  }
 }
 
-// Draws lexxy-math's preview again with the empty places shown, after
-// lexxy-math has drawn it (its listener on the input runs first). Untouched
-// where there is no empty place.
+const RESIZES = new WeakMap();
+
+function framePlaces(preview, value, pieces) {
+  for (const old of preview.querySelectorAll(".lexxy-math-symbols__field")) old.remove();
+  const fields = filledPlacesOf(value);
+  const frame = preview.getBoundingClientRect();
+  for (const [at, elements] of pieces) {
+    const field = fields[at];
+    if (!field) continue;
+    const nested = fields
+      .map((other, index) =>
+        index !== at && other.start >= field.start && other.end <= field.end ? index : -1,
+      )
+      .filter((index) => index >= 0);
+    const inside = nested.flatMap((index) => pieces.get(index) || []);
+    const boxes = [...elements, ...inside].flatMap(inkOf);
+    if (!boxes.length) continue;
+    const box = document.createElement("span");
+    box.className = "lexxy-math-symbols__field";
+    box.dataset.field = at;
+    // A place with places in it (a numerator with a root) shows its frame only
+    // when the caret is in it: frames in frames are clutter.
+    if (inside.length) box.dataset.outer = "";
+    box.setAttribute("aria-hidden", "true");
+    const left = Math.min(...boxes.map((b) => b.left)) - frame.left + preview.scrollLeft;
+    const top = Math.min(...boxes.map((b) => b.top)) - frame.top + preview.scrollTop;
+    const right = Math.max(...boxes.map((b) => b.right)) - frame.left + preview.scrollLeft;
+    const bottom = Math.max(...boxes.map((b) => b.bottom)) - frame.top + preview.scrollTop;
+    box.style.left = `${left - 3}px`;
+    box.style.top = `${top - 3}px`;
+    box.style.width = `${right - left + 6}px`;
+    box.style.height = `${bottom - top + 6}px`;
+    preview.append(box);
+  }
+  markCurrentPlace(preview.closest("lexxy-math-editor"));
+}
+
+// The place the caret is in, marked in the preview (`--current`): the empty
+// place's square, else the smallest frame round the caret. So a click on a
+// square, Next blank or the arrow keys show where the next character goes.
+export function markCurrentPlace(panel) {
+  const input = panel?.querySelector(".lexxy-math-editor__input");
+  const preview = panel?.querySelector(".lexxy-math-editor__preview");
+  if (!input || !preview) return;
+  for (const marked of preview.querySelectorAll(
+    ".lexxy-math-symbols--current, .lexxy-math-symbols--inner",
+  )) {
+    marked.classList.remove("lexxy-math-symbols--current", "lexxy-math-symbols--inner");
+  }
+  const { value, selectionStart: from, selectionEnd: to } = input;
+  // Nothing written: the one square drawPreview shows.
+  if (!value.trim()) {
+    preview
+      .querySelector(".lexxy-math-symbols__slot")
+      ?.classList.add("lexxy-math-symbols--current");
+    return;
+  }
+  const around = (place) => place.start <= from && to <= place.end;
+  const slot = shownSlotsOf(value).findIndex(around);
+  let current = slot >= 0 ? preview.querySelector(`[data-slot="${slot}"]`) : null;
+  if (!current) {
+    const fields = filledPlacesOf(value);
+    const field = fields
+      .map((place, at) => ({ ...place, at }))
+      .filter(around)
+      .sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+    if (field) {
+      current = preview.querySelector(`[data-field="${field.at}"]`);
+      fields.forEach((place, at) => {
+        if (at !== field.at && place.start >= field.start && place.end <= field.end) {
+          preview.querySelector(`[data-field="${at}"]`)?.classList.add("lexxy-math-symbols--inner");
+        }
+      });
+    }
+  }
+  current?.classList.add("lexxy-math-symbols--current");
+}
+
+// Where an element of KaTeX's shows something: its characters, and its
+// drawings (a root's sign: an SVG far wider than its clipping box). Not the
+// element's own box: KaTeX's layers of a fraction or a root are boxes far
+// from what they show.
+function inkOf(element) {
+  const boxes = [];
+  const range = document.createRange();
+  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    if (!text.textContent.trim()) continue;
+    range.selectNodeContents(text);
+    // A character's box is the font's whole line, above the tallest letter
+    // and below the deepest, and an italic letter leans out of it: the ink
+    // itself, measured in the font KaTeX drew it with (the box's top is the
+    // font's ascent above the baseline).
+    const ink = measure(text);
+    for (const box of range.getClientRects()) {
+      if (!ink) {
+        boxes.push(box);
+        continue;
+      }
+      const baseline = box.top + ink.fontBoundingBoxAscent;
+      const left = box.left - ink.actualBoundingBoxLeft;
+      const top = baseline - ink.actualBoundingBoxAscent;
+      boxes.push(
+        new DOMRect(
+          Math.min(left, box.left),
+          top,
+          Math.max(box.left + ink.actualBoundingBoxRight, box.right) - Math.min(left, box.left),
+          baseline + ink.actualBoundingBoxDescent - top,
+        ),
+      );
+    }
+  }
+  for (const drawing of element.querySelectorAll("svg")) {
+    boxes.push((drawing.closest(".hide-tail") || drawing).getBoundingClientRect());
+  }
+  return boxes.filter((box) => box.width && box.height);
+}
+
+let PEN = null;
+
+function measure(text) {
+  PEN ??= document.createElement("canvas").getContext("2d");
+  const style = getComputedStyle(text.parentElement);
+  if (!PEN) return null;
+  PEN.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const metrics = PEN.measureText(text.textContent);
+  return metrics.fontBoundingBoxAscent === undefined ? null : metrics;
+}
+
+// The place of the preview under a press: a square (or the nearest one a few
+// pixels away), else the smallest frame round the point. By position, not by
+// the event's target, as KaTeX's layers of a fraction may lie over a square
+// (a side of \above) and the frames let presses through.
+const NEAR = 8;
+function placeUnder(preview, x, y) {
+  const away = (element) => {
+    const box = element.getBoundingClientRect();
+    return Math.hypot(
+      Math.max(box.left - x, 0, x - box.right),
+      Math.max(box.top - y, 0, y - box.bottom),
+    );
+  };
+  let nearest = null;
+  let distance = NEAR;
+  for (const square of preview.querySelectorAll(".lexxy-math-symbols__slot[data-slot]")) {
+    const gap = away(square);
+    if (gap <= distance) [nearest, distance] = [square, gap];
+  }
+  if (nearest) return nearest;
+  const area = (element) => element.offsetWidth * element.offsetHeight;
+  return (
+    [...preview.querySelectorAll(".lexxy-math-symbols__field[data-field]")]
+      .filter((frame) => away(frame) === 0)
+      .sort((a, b) => area(a) - area(b))[0] || null
+  );
+}
+
+// A click on a place of the preview: the caret goes into it (an empty place)
+// or to the end of what is in it (a filled one), so what is typed next goes
+// there.
+export function placeAt(input, place) {
+  const target = place?.dataset.slot
+    ? shownSlotsOf(input.value)[Number(place.dataset.slot)]?.at
+    : filledPlacesOf(input.value)[Number(place?.dataset.field)]?.end;
+  if (target === undefined) return false;
+  input.focus();
+  input.setSelectionRange(target, target);
+  input.dispatchEvent(new Event("select", { bubbles: true }));
+  return true;
+}
+
+// Draws lexxy-math's preview again with the places shown, after lexxy-math
+// has drawn it (its listener on the input runs first). Untouched where there
+// is no place.
 export function drawPreview(panel) {
   const input = panel?.querySelector(".lexxy-math-editor__input");
   const preview = panel?.querySelector(".lexxy-math-editor__preview");
   if (!input || !preview) return;
   const options = { displayMode: panel.dataset.mode === "block" };
+  // Nothing written yet: one square, where the typing will go (the code may
+  // be hidden, so the preview is all there is to see).
+  if (!input.value.trim()) {
+    preview.innerHTML = renderMath(slotMark(0), options);
+    markPlaces(preview, "");
+    preview
+      .querySelector(".lexxy-math-symbols__slot")
+      ?.classList.add("lexxy-math-symbols--current");
+    return;
+  }
   const latex = previewLatex(input.value, renderMath, options);
   if (!latex?.trim()) return;
   preview.innerHTML = renderMath(latex.trim(), options);
-  markSlots(preview);
+  markPlaces(preview, input.value);
+  markCurrentPlace(panel);
 }
 
 // The toolbar's block formula button by name, in the language's quotes.
@@ -174,6 +475,7 @@ export function moveToSlot(input, back = false) {
   const next = nextSlot(input, back);
   if (!next) return false;
   input.setSelectionRange(next.at, next.at);
+  input.dispatchEvent(new Event("select", { bubbles: true }));
   return true;
 }
 
@@ -200,6 +502,43 @@ export function isSlotKey(event) {
   return (
     event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "]" || event.key === "}")
   );
+}
+
+// Whether the LaTeX input is shown (see #showCode), for every editor of the
+// browser: someone who wants the code wants it everywhere.
+const CODE_KEY = "lexxy-math-symbols:code";
+
+function codeShown() {
+  try {
+    return localStorage.getItem(CODE_KEY) === "shown";
+  } catch {
+    return CODE_FALLBACK.shown;
+  }
+}
+
+function setCodeShown(shown) {
+  try {
+    if (shown) localStorage.setItem(CODE_KEY, "shown");
+    else localStorage.removeItem(CODE_KEY);
+  } catch {
+    // No storage (a private window): the choice lasts while the page does.
+  }
+  CODE_FALLBACK.shown = shown;
+}
+
+const CODE_FALLBACK = { shown: false };
+
+// The palette's own edits (execCommand), marked while they run: Safari fires
+// beforeinput for them, which guardStructure must let through.
+const EDITING = new WeakSet();
+
+function editing(input, edit) {
+  EDITING.add(input);
+  try {
+    return edit();
+  } finally {
+    EDITING.delete(input);
+  }
 }
 
 // Inputs that already answer the slot key: one set for every palette, so two
@@ -492,7 +831,23 @@ export class MathSymbolsPalette extends HTMLElement {
     const input = this.input;
     if (!panel || !input?.matches(".lexxy-math-editor__input")) return;
     input.placeholder = t("inputPlaceholder", {}, this.locale);
+    this.#showCode();
     drawPreview(panel);
+  }
+
+  // The LaTeX input, shown or hidden (`data-code` on the panel): hidden by
+  // default, as most people never read LaTeX. Hidden, it still has the focus
+  // and takes the typing (the stylesheet makes it invisible, not gone); the
+  // preview marks the place the typing goes to. The choice is remembered.
+  #showCode() {
+    const panel = this.closest("lexxy-math-editor");
+    const button = this.#action("code");
+    if (!panel || !button) return;
+    const shown = codeShown();
+    panel.dataset.code = shown ? "shown" : "hidden";
+    const locale = this.locale;
+    button.textContent = t(shown ? "hideCode" : "showCode", {}, locale);
+    button.title = t(shown ? "hideCodeTitle" : "showCodeTitle", {}, locale);
   }
 
   // The keys of the tabs the set has, in their order.
@@ -565,10 +920,30 @@ export class MathSymbolsPalette extends HTMLElement {
       for (const type of ["input", "keyup", "click", "select", "selectionchange", "focus"]) {
         input.addEventListener(type, update);
       }
+      // The caret moved: its place is marked in the preview (after an input
+      // the preview is drawn again, and marked then).
+      for (const type of ["keyup", "click", "select", "selectionchange", "focus"]) {
+        input.addEventListener(type, () => markCurrentPlace(this.closest("lexxy-math-editor")));
+      }
       // After lexxy-math's own listener, added when its panel was built.
       input.addEventListener("input", () => {
         const panel = this.closest("lexxy-math-editor");
         if (panel && input.matches(".lexxy-math-editor__input")) drawPreview(panel);
+      });
+      // A place of the preview, pressed: the caret goes there. The press
+      // keeps the focus in the input (no blur, no closing of the panel).
+      const preview = this.closest("lexxy-math-editor")?.querySelector(
+        ".lexxy-math-editor__preview",
+      );
+      preview?.addEventListener("mousedown", (event) => {
+        const place = placeUnder(preview, event.clientX, event.clientY);
+        event.preventDefault();
+        event.stopPropagation();
+        if (place && placeAt(input, place)) return;
+        // Elsewhere in the preview: typing goes on at the formula's end.
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.dispatchEvent(new Event("select", { bubbles: true }));
       });
     }
     if (!input || WATCHED.has(input)) return;
@@ -712,8 +1087,13 @@ export class MathSymbolsPalette extends HTMLElement {
       this.#update();
     });
     next.setAttribute("aria-keyshortcuts", "Control+]");
+    const code = this.#actionButton("code", () => {
+      setCodeShown(!codeShown());
+      this.#showCode();
+      this.input?.focus();
+    });
     const done = this.#actionButton("done", () => this.#close());
-    actions.append(undo, next, done);
+    actions.append(undo, next, code, done);
 
     const help = document.createElement("p");
     help.className = "lexxy-math-symbols__help";
@@ -810,6 +1190,7 @@ export class MathSymbolsPalette extends HTMLElement {
       button.title = t(title, {}, locale);
     }
     this.#help.textContent = t("help", {}, locale);
+    this.#showCode();
     this.#search.placeholder = t("searchPlaceholder", {}, locale);
     this.#search.setAttribute("aria-label", t("searchLabel", {}, locale));
     this.#labelTabs(locale);

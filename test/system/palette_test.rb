@@ -337,11 +337,14 @@ class PaletteTest < ApplicationSystemTestCase
   test "the keyboard alone: Tab to the tabs, the arrows change the category, Tab to the grid, the arrows, Enter inserts" do
     open_editor
     insert_inline_formula
-    assert_focused "lexxy-math-editor .lexxy-math-editor__input"
+    # Hidden (the code is), but the field that has the focus and the typing.
+    assert_focused "lexxy-math-editor[data-code='hidden'] .lexxy-math-editor__input", visible: :all
 
     # The buttons above the palette first (no empty place: no "next place").
     press :tab
     assert_focused ".lexxy-math-symbols__undo"
+    press :tab
+    assert_focused ".lexxy-math-symbols__code"
     press :tab
     assert_focused ".lexxy-math-symbols__done"
     press :tab
@@ -385,8 +388,9 @@ class PaletteTest < ApplicationSystemTestCase
     assert_equal '\beta', latex_input.value
     assert_focused "lexxy-math-editor .lexxy-math-editor__input"
 
-    # Tab from the input comes back to the tile just chosen.
-    press :tab, :tab, :tab, :tab, :tab
+    # Tab from the input comes back to the tile just chosen (past undo, code,
+    # done, the search and the tabs).
+    press :tab, :tab, :tab, :tab, :tab, :tab
     assert_item_focused '\beta'
   end
 
@@ -558,7 +562,7 @@ class PaletteTest < ApplicationSystemTestCase
     assert_includes save, 'data-math="\pi^{2}"'
   end
 
-  test "the buttons sit above the search, in the panel's order: undo, next place, done" do
+  test "the buttons sit above the search, in the panel's order: undo, next place, code, done" do
     open_editor
     insert_inline_formula
     order = evaluate_script(<<~JS)
@@ -566,9 +570,9 @@ class PaletteTest < ApplicationSystemTestCase
     JS
     assert_equal %w[lexxy-math-symbols__actions lexxy-math-symbols__help lexxy-math-symbols__search], order.first(3)
     within(palette) do
-      assert_equal %w[lexxy-math-symbols__undo lexxy-math-symbols__next lexxy-math-symbols__done],
+      assert_equal %w[lexxy-math-symbols__undo lexxy-math-symbols__next lexxy-math-symbols__code lexxy-math-symbols__done],
         all(".lexxy-math-symbols__actions button", visible: :all).map { |button| button[:class] }
-      assert_selector ".lexxy-math-symbols__actions button[type='button']", count: 3, visible: :all
+      assert_selector ".lexxy-math-symbols__actions button[type='button']", count: 4, visible: :all
       assert_selector ".lexxy-math-symbols__done[title='Zapisz wzór i zamknij (Esc)']", exact_text: "Gotowe"
       assert_selector ".lexxy-math-symbols__undo[title='Cofnij ostatnią zmianę']", exact_text: "Cofnij"
     end
@@ -719,7 +723,7 @@ class PaletteTest < ApplicationSystemTestCase
     assert_equal '\frac{}{}', latex_input.value
     within(preview) do
       assert_selector ".katex .lexxy-math-symbols__slot", text: "□", count: 2
-      assert_no_selector "[style*='#0a0b0c']"
+      assert_no_selector "[style*='#0a0b']"
     end
     # The caret stays in the numerator.
     assert_equal [ 6, 6 ], evaluate_script("[arguments[0].selectionStart, arguments[0].selectionEnd]", latex_input)
@@ -740,16 +744,126 @@ class PaletteTest < ApplicationSystemTestCase
     assert_not_includes body, "lexxy-math-symbols__slot"
   end
 
+  test "a click on a square of the preview puts the caret in its place" do
+    open_editor
+    insert_block_formula
+    latex_input.set('x = \frac{}{}')
+    # KaTeX draws the denominator first: the squares go by their number.
+    squares = preview.all(".lexxy-math-symbols__slot", count: 2).sort_by { |square| square["data-slot"] }
+    assert_equal %w[0 1], squares.map { |square| square["data-slot"] }
+
+    squares.last.click
+    assert_focused "lexxy-math-editor .lexxy-math-editor__input"
+    assert_equal [ 12, 12 ], evaluate_script("[arguments[0].selectionStart, arguments[0].selectionEnd]", latex_input)
+    latex_input.send_keys("2a")
+    assert_equal 'x = \frac{}{2a}', latex_input.value
+    assert_selector "lexxy-math-editor:not([hidden])"
+
+    preview.find(".lexxy-math-symbols__slot").click
+    latex_input.send_keys("-b")
+    assert_equal 'x = \frac{-b}{2a}', latex_input.value
+  end
+
+  test "a filled place has a light frame; a click there puts the caret at its end" do
+    open_editor
+    insert_block_formula
+    latex_input.set('x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}')
+    frames = preview.all(".lexxy-math-symbols__field", count: 3).sort_by { |frame| frame["data-field"] }
+    assert_no_selector "lexxy-math-editor .lexxy-math-editor__preview [style*='#0a0c']"
+
+    # The denominator's frame: the caret goes after "2a".
+    page.driver.browser.action.move_to(frames.last.native).click.perform
+    assert_focused "lexxy-math-editor .lexxy-math-editor__input"
+    assert_equal 35, evaluate_script("arguments[0].selectionStart", latex_input)
+    latex_input.send_keys("^2")
+    assert_equal 'x = \frac{-b \pm \sqrt{b^2-4ac}}{2a^2}', latex_input.value
+    close_panel
+    assert_includes save, 'data-math="x = \frac{-b \pm \sqrt{b^2-4ac}}{2a^2}"'
+  end
+
+  test "the place the caret is in is marked in the preview" do
+    open_editor
+    insert_block_formula
+    choose '\frac{}{}'
+    current = "lexxy-math-editor .lexxy-math-editor__preview .lexxy-math-symbols--current"
+    # The caret is in the numerator: its square.
+    assert_selector "#{current}.lexxy-math-symbols__slot[data-slot='0']"
+
+    # A click on the denominator's square: that one.
+    preview.find(".lexxy-math-symbols__slot[data-slot='1']").click
+    assert_selector "#{current}.lexxy-math-symbols__slot[data-slot='1']", count: 1
+
+    # Typed there, the place is filled: its frame.
+    latex_input.send_keys("2")
+    assert_selector "#{current}.lexxy-math-symbols__field", count: 1
+    assert_no_selector "lexxy-math-editor .lexxy-math-editor__preview .lexxy-math-symbols__slot.lexxy-math-symbols--current"
+
+    # Next blank goes back to the numerator's square.
+    latex_input.send_keys([ :control, "]" ])
+    assert_selector "#{current}.lexxy-math-symbols__slot[data-slot='0']", count: 1
+  end
+
+  test "a place with spacing only (\\ , \\quad) is an empty place: a square, and Next blank goes there" do
+    open_editor
+    insert_block_formula
+    latex_input.set('x = \frac{-b}{\ }')
+    assert_selector "lexxy-math-editor .lexxy-math-editor__preview .lexxy-math-symbols__slot", count: 1
+    assert_selector "lexxy-math-editor .lexxy-math-editor__preview .lexxy-math-symbols__field", count: 1
+    preview.find(".lexxy-math-symbols__slot").click
+    latex_input.send_keys("2a")
+    assert_equal 'x = \frac{-b}{2a\ }', latex_input.value
+
+    latex_input.set('\sqrt{\quad}')
+    assert_selector "lexxy-math-editor .lexxy-math-editor__preview .lexxy-math-symbols__slot", count: 1
+  end
+
+  test "the LaTeX code is hidden at first: typing goes to the formula, Show code shows it and is remembered" do
+    open_editor
+    insert_inline_formula
+    panel = find("lexxy-math-editor:not([hidden])")
+    assert_equal "hidden", panel["data-code"]
+    assert_no_selector "lexxy-math-editor .lexxy-math-editor__input", visible: true
+    assert_selector ".lexxy-math-symbols__code", exact_text: "Pokaż kod"
+    # An empty formula shows one square, where the typing goes.
+    assert_selector "lexxy-math-editor .lexxy-math-editor__preview .lexxy-math-symbols__slot.lexxy-math-symbols--current"
+
+    # Typed blind into the hidden field, shown in the preview.
+    press "x", "^", "2"
+    assert_selector "lexxy-math-editor .lexxy-math-editor__preview .katex"
+    assert_equal "x^2", find("lexxy-math-editor .lexxy-math-editor__input", visible: :all).value
+
+    find(".lexxy-math-symbols__code").click
+    assert_equal "shown", panel["data-code"]
+    assert_selector "lexxy-math-editor .lexxy-math-editor__input", visible: true
+    assert_selector ".lexxy-math-symbols__code", exact_text: "Ukryj kod"
+    close_panel
+    assert_includes save, 'data-math="x^2"'
+
+    # Remembered: the next panel opens with the code.
+    visit edit_text_path(@text)
+    find("#editor .lexxy-math-inline").click
+    assert_selector "lexxy-math-editor[data-code='shown'] .lexxy-math-editor__input", visible: true
+  end
+
+  test "a square under KaTeX's layers takes the click too (an empty side of \\above)" do
+    open_editor
+    insert_block_formula
+    latex_input.set('{ 12\above{1pt} }')
+    preview.find(".lexxy-math-symbols__slot").click
+    latex_input.send_keys("3")
+    assert_equal '{ 12\above{1pt} 3}', latex_input.value
+  end
+
   test "the preview's squares fill an environment's empty cells, keep \\sqrt[]'s index empty and never break the formula" do
     open_editor
     insert_block_formula
     latex = ->(value) { evaluate_script("window.lexxyMathSymbols.previewLatex(#{value.to_json})") }
-    assert_nil latex.('\frac{1}{2}')
+    assert_nil latex.("x^2 + 1")
     assert_nil latex.('\frac{1}{')
-    assert_equal '\sqrt[]{\textcolor{#0a0b0c}{\square}}', latex.('\sqrt[]{}')
-    assert_equal '\text{$\textcolor{#0a0b0c}{\square}$}', latex.('\text{}')
+    assert_equal '\sqrt[]{\textcolor{#0a0b00}{\square}}', latex.('\sqrt[]{}')
+    assert_equal '\text{$\textcolor{#0a0b00}{\square}$}', latex.('\text{}')
     assert_nil latex.('\textcolor{}{}')
-    assert_equal '\fbox{$\textcolor{#0a0b0c}{\square}$}', latex.('\fbox{}')
+    assert_equal '\fbox{$\textcolor{#0a0b00}{\square}$}', latex.('\fbox{}')
     # Only the numerator and the denominator: a square elsewhere (a delimiter,
     # a dimension, a style) would break the formula.
     genfrac = latex.('\genfrac{}{}{}{}{}{}')
