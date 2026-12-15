@@ -66,8 +66,16 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     assert_selector "lexxy-math-editor:not([hidden]) lexxy-math-symbols"
   end
 
+  # The LaTeX input, shown first: it is hidden by default ("Show code").
   def latex_input
+    show_code
     find("lexxy-math-editor .lexxy-math-editor__input")
+  end
+
+  def show_code
+    panel = find("lexxy-math-editor:not([hidden])")
+    panel.find(".lexxy-math-symbols__code").click if panel["data-code"] == "hidden"
+    assert_selector "lexxy-math-editor[data-code='shown']"
   end
 
   def palette

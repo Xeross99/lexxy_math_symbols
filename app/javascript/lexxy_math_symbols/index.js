@@ -25,8 +25,11 @@ export {
   forgetSearchFields,
   insertLatex,
   labelOf,
+  markCurrentPlace,
   moveToSlot,
   previewLatex,
+  filledPlacesOf,
+  placeAt,
   search,
   slotsOf,
 } from "lexxy_math_symbols/palette";
