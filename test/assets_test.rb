@@ -3,7 +3,7 @@ require "test_helper"
 # What the engine gives a host: the palette's stylesheet and the extension's
 # modules on the asset path, and their pins in the importmap.
 class AssetsTest < ActionDispatch::IntegrationTest
-  MODULES = %w[index catalog palette sets icons i18n locales/pl locales/en]
+  MODULES = %w[index catalog palette sets structure icons i18n locales/pl locales/en]
 
   def asset(logical_path)
     Rails.application.assets.load_path.find(logical_path) || flunk("#{logical_path} is not on the asset path")

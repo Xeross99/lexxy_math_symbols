@@ -830,14 +830,14 @@ class PaletteTest < ApplicationSystemTestCase
     # Typed blind into the hidden field, shown in the preview.
     press "x", "^", "2"
     assert_selector "lexxy-math-editor .lexxy-math-editor__preview .katex"
-    assert_equal "x^2", find("lexxy-math-editor .lexxy-math-editor__input", visible: :all).value
+    assert_equal "x^{2}", find("lexxy-math-editor .lexxy-math-editor__input", visible: :all).value
 
     find(".lexxy-math-symbols__code").click
     assert_equal "shown", panel["data-code"]
     assert_selector "lexxy-math-editor .lexxy-math-editor__input", visible: true
     assert_selector ".lexxy-math-symbols__code", exact_text: "Ukryj kod"
     close_panel
-    assert_includes save, 'data-math="x^2"'
+    assert_includes save, 'data-math="x^{2}"'
 
     # Remembered: the next panel opens with the code.
     visit edit_text_path(@text)

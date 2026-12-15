@@ -11,6 +11,7 @@ import {
 } from "lexxy_math_symbols/i18n";
 import { FULL_SET, editorSymbolSet } from "lexxy_math_symbols/sets";
 import { MATH_BLOCK_ICON } from "lexxy_math_symbols/icons";
+import { balanced, removal, snap, stopsOf, typed } from "lexxy_math_symbols/structure";
 
 const RECENT_KEY = "lexxy-math-symbols:recent";
 const RECENT_LIMIT = 30;
@@ -528,6 +529,111 @@ function setCodeShown(shown) {
 
 const CODE_FALLBACK = { shown: false };
 
+// With the LaTeX hidden, the keys act on the formula's pieces, not on LaTeX's
+// characters (see structure.js): Backspace and Delete never break a
+// structure, the arrows go from piece to piece, typed characters are written
+// so that LaTeX reads them as typed. With the code shown, the input is plain.
+function guardStructure(input) {
+  const hidden = () => input.closest("lexxy-math-editor")?.dataset.code === "hidden";
+  const moveTo = (at) => {
+    input.setSelectionRange(at, at);
+    input.dispatchEvent(new Event("select", { bubbles: true }));
+  };
+
+  input.addEventListener("beforeinput", (event) => {
+    if (EDITING.has(input) || !hidden()) return;
+    if (event.isComposing || event.inputType === "insertCompositionText") return;
+    const { value, selectionStart: from, selectionEnd: to } = input;
+    const type = event.inputType;
+
+    if (type.startsWith("delete")) {
+      event.preventDefault();
+      const forward = type.endsWith("Forward");
+      const result = removal(value, from, to, forward);
+      if (result?.cut) {
+        const [start, end] = result.cut;
+        // A piece that is something's argument with no braces (the 2 of
+        // `b^2`, of `\frac12`): removed, the formula would break, so its
+        // place stays, empty (`b^{}`). A formula that breaks either way (or
+        // was broken already) is left as it is.
+        let text = result.text ?? "";
+        if (!text && renders(value) && !renders(value.slice(0, start) + value.slice(end))) {
+          if (!renders(value.slice(0, start) + "{}" + value.slice(end))) return;
+          text = "{}";
+        }
+        const before = input.value;
+        input.setSelectionRange(start, end);
+        const edit = text
+          ? () => document.execCommand("insertText", false, text)
+          : () => document.execCommand("delete");
+        if (!editing(input, edit) || input.value === before) {
+          input.setRangeText(text, start, end, "start");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        if (text) input.setSelectionRange(start + 1, start + 1);
+        input.dispatchEvent(new Event("select", { bubbles: true }));
+      } else if (result) {
+        moveTo(result.caret);
+      }
+      return;
+    }
+
+    if (
+      type === "insertText" ||
+      type === "insertReplacementText" ||
+      type.startsWith("insertFrom")
+    ) {
+      const data = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
+      if (from !== to && !balanced(value, from, to)) return event.preventDefault();
+      // A pasted formula with paired braces stays LaTeX; anything else is text.
+      const pasted = type.startsWith("insertFrom");
+      const pairs = pasted && balanced(data, 0, data.length);
+      const text = pairs ? data : typed(data);
+      const plain = text === data && !/^[a-zA-Z]/.test(data);
+      if (plain && stopsOf(value).includes(from)) return; // as typed
+      event.preventDefault();
+      if (from === to) moveTo(snap(value, from));
+      insertLatex(input, text);
+      return;
+    }
+
+    if (type === "insertLineBreak" || type === "insertParagraph") event.preventDefault();
+  });
+
+  input.addEventListener("keydown", (event) => {
+    if (!hidden() || event.isComposing) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    const { value, selectionStart: from, selectionEnd: to } = input;
+    const back = event.key === "ArrowLeft";
+    if (from !== to) return moveTo(back ? from : to);
+    const stops = stopsOf(value);
+    moveTo(
+      back
+        ? (stops.findLast((stop) => stop < from) ?? 0)
+        : (stops.find((stop) => stop > from) ?? value.length),
+    );
+  });
+
+  // Wherever else the caret lands (Home, End, a click, the arrows up and
+  // down), it goes to the nearest place between pieces.
+  input.addEventListener("keyup", () => {
+    if (!hidden()) return;
+    const { value, selectionStart: from, selectionEnd: to } = input;
+    if (from === to && !stopsOf(value).includes(from)) moveTo(snap(value, from));
+  });
+}
+
+// Whether KaTeX reads a LaTeX text without an error.
+function renders(latex) {
+  try {
+    return !renderMath(latex).includes("katex-error");
+  } catch {
+    return false;
+  }
+}
+
 // The palette's own edits (execCommand), marked while they run: Safari fires
 // beforeinput for them, which guardStructure must let through.
 const EDITING = new WeakSet();
@@ -948,6 +1054,7 @@ export class MathSymbolsPalette extends HTMLElement {
     }
     if (!input || WATCHED.has(input)) return;
     WATCHED.add(input);
+    guardStructure(input);
     input.setAttribute("aria-keyshortcuts", "Control+] Control+Shift+]");
     input.addEventListener("keydown", (event) => {
       if (event.isComposing || !isSlotKey(event)) return;
