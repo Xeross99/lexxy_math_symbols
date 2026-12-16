@@ -127,6 +127,34 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     assert_no_selector "lexxy-math-editor:not([hidden])"
   end
 
+  # KaTeX's stylesheet and fonts, which lexxy-math links from a CDN the tests
+  # cannot reach: for the tests that measure where KaTeX draws things. From
+  # the katex package (the version lexxy-math bundles), the fonts inlined.
+  def katex_css
+    @katex_css ||= begin
+      dist = File.expand_path("../node_modules/katex/dist", __dir__)
+      File.read(File.join(dist, "katex.min.css")).gsub(/src:url\(fonts\/([\w-]+)\.woff2\)[^;}]*/) do
+        font = [ File.binread(File.join(dist, "fonts", "#{$1}.woff2")) ].pack("m0")
+        %(src:url(data:font/woff2;base64,#{font}) format("woff2"))
+      end
+    end
+  end
+
+  def load_katex_css
+    evaluate_async_script(<<~JS, katex_css)
+      const [css, done] = arguments;
+      if (!document.getElementById("katex-css")) {
+        const style = document.createElement("style");
+        style.id = "katex-css";
+        style.textContent = css;
+        document.head.append(style);
+      }
+      Promise.all(["KaTeX_Main", "KaTeX_Math", "KaTeX_Size1", "KaTeX_AMS"].flatMap((family) =>
+        ["normal", "italic"].map((style) => document.fonts.load(`${style} 20px ${family}`, "1x")),
+      )).then(() => document.fonts.ready).then(() => done(true));
+    JS
+  end
+
   def save
     click_button "Zapisz"
     assert_text "Zapisano."
