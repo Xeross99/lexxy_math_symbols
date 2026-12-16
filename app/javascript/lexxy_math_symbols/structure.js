@@ -13,7 +13,12 @@
 // - Typing: characters with a meaning in LaTeX are written as themselves
 //   (`{` as `\{`, `%` as `\%`); `^` and `_` make a power or an index with an
 //   empty place; a letter after a command is kept apart from it.
-// - A selection is removed only when it holds whole pieces and structures.
+// - `\left( … \right)` (with its `\middle|`s) and `\begin{…} … \end{…}` are
+//   structures too: their parts are stepped over, never removed alone, and
+//   the whole goes when everything inside is blank (an environment's `&` and
+//   `\\` count as blank). `\bigl(` and its kin are one piece.
+// - A selection is removed (or typed over) only when it holds whole pieces
+//   and structures; the whole formula selected may always go.
 
 const STRUCTURAL = /^\\(?:left|right|middle|begin|end|[bB]igg?[lmr]?)$/;
 
@@ -73,12 +78,106 @@ const isHead = (token) =>
     token.text === "^" ||
     token.text === "_");
 
+// Environments whose `\begin{name}` takes arguments of its own: `{cc}` of
+// array (one brace group), `[r]` of the matrix* family (see envHead).
+const ENV_ARGS = new Set(["array", "darray", "subarray", "alignat", "alignat*", "alignedat"]);
+
+// The structures made of commands rather than braces: `\left … \right`
+// pairs (kind "delims", their `\middle`s included) and environments (kind
+// "env", their own `&` and `\\` included). Each is { kind, start, end,
+// frame, head, tail, inner }: `frame` the token indices of its own parts,
+// `head`/`tail` the indices of `\begin{name}{args}`/`\end{name}` (or of
+// `\left(`/`\right)`), `inner` the text inside with the parts left out. `of`
+// maps a frame token's index to its unit. Unpaired parts belong to none.
+function unitsOf(tokens) {
+  const units = [];
+  const of = new Map();
+  const delims = [];
+  const envs = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const text = tokens[index].text.trim();
+    if (/^\\(?:left|right|middle)$/.test(text)) {
+      const piece = tokens[index + 1] ? [index, index + 1] : [index];
+      if (text === "\\left") delims.push({ kind: "delims", head: piece, frame: [...piece] });
+      else if (text === "\\middle") delims.at(-1)?.frame.push(...piece);
+      else if (delims.length) {
+        const unit = delims.pop();
+        unit.frame.push(...piece);
+        unit.tail = piece;
+        units.push(unit);
+      }
+      index = piece.at(-1);
+    } else if (/^\\(?:begin|end)$/.test(text) && tokens[index + 1]?.kind === "open") {
+      const head = envHead(tokens, index, text === "\\begin");
+      if (!head) continue;
+      if (text === "\\begin") {
+        envs.push({ kind: "env", name: head.name, head: head.range, frame: [...head.range] });
+      } else {
+        const at = envs.findLastIndex((unit) => unit.name === head.name);
+        if (at >= 0) {
+          const unit = envs[at];
+          envs.length = at; // environments left open inside it stay unpaired
+          unit.frame.push(...head.range);
+          unit.tail = head.range;
+          units.push(unit);
+        }
+      }
+      index = head.range.at(-1);
+    } else if (text === "&" || text === "\\\\") {
+      envs.at(-1)?.frame.push(index);
+    }
+  }
+  for (const unit of units) {
+    const first = unit.head[0];
+    const last = unit.tail.at(-1);
+    const own = new Set(unit.frame);
+    unit.start = tokens[first].start;
+    unit.end = tokens[last].end;
+    unit.inner = "";
+    for (let at = first; at <= last; at++) if (!own.has(at)) unit.inner += tokens[at].text;
+    if (unit.kind === "env") {
+      unit.inner = unit.inner.replace(/\\(?:hline|hdashline|cr)(?![a-zA-Z]) ?/g, "");
+    }
+    unit.frame.forEach((at) => of.set(at, unit));
+  }
+  return { units, of };
+}
+
+// `\begin{name}` (with the environment's own arguments, `begin`) or
+// `\end{name}` from the token at `index`: { name, range } of token indices.
+function envHead(tokens, index, begin) {
+  let last = index + 1;
+  while (last < tokens.length && tokens[last].kind !== "close") last++;
+  if (last >= tokens.length) return null;
+  const name = tokens
+    .slice(index + 2, last)
+    .map((token) => token.text)
+    .join("");
+  if (begin) {
+    const [opening, closing] = ENV_ARGS.has(name)
+      ? ["open", "close"]
+      : /matrix\*$/.test(name)
+        ? ["optOpen", "optClose"]
+        : [];
+    if (opening && tokens[last + 1]?.kind === opening) {
+      let at = last + 1;
+      while (at < tokens.length && tokens[at].kind !== closing) at++;
+      if (at < tokens.length) last = at;
+    }
+  }
+  return { name, range: Array.from({ length: last - index + 1 }, (_, at) => index + at) };
+}
+
 // Where the caret may stand: between tokens, but not between a head and its
-// argument (`\frac|{`, `}|{`, `^|{`), not inside `\left(` or `\begin{name}`.
+// argument (`\frac|{`, `}|{`, `^|{`), not inside `\left(` or `\begin{name}`
+// (nor in an environment's own arguments, `\begin{array}{cc}`).
 export function stopsOf(value) {
   const tokens = tokensOf(value);
   const stops = new Set([0, value.length]);
   const names = new Set();
+  for (const unit of unitsOf(tokens).units) {
+    if (unit.kind === "env") unit.head.slice(1).forEach((at) => names.add(at));
+  }
   tokens.forEach((token, index) => {
     // `\begin{…}` and `\end{…}`: no stop inside the name.
     if (/^\\(?:begin|end) ?$/.test(token.text) && tokens[index + 1]?.kind === "open") {
@@ -143,7 +242,7 @@ const BLANK = /^(?:\s|\\[ ,:;!>]|\\q?quad(?![a-zA-Z])|~)*$/;
 // to remove (and `text` to put there, if any), or { caret } to move only, or
 // null to do nothing.
 export function removal(value, from, to, forward = false) {
-  if (from !== to) return balanced(value, from, to) ? { cut: [from, to] } : null;
+  if (from !== to) return removable(value, from, to) ? { cut: [from, to] } : null;
   const tokens = tokensOf(value);
   const pairs = pairsOf(tokens);
   const index = forward
@@ -151,6 +250,31 @@ export function removal(value, from, to, forward = false) {
     : tokens.findIndex((token) => token.end === from);
   const token = tokens[index];
   if (!token) return null;
+
+  // A part of `\left … \right` or of an environment (`\begin{…}`, `&`,
+  // `\\`, `\end{…}`): blank inside, the whole goes; else the caret steps.
+  // Out of `\begin{…}` (Backspace) or into the first cell (Delete); into the
+  // last cell (Backspace after `\end{…}`) or out (Delete). The other parts
+  // are stepped over by the rules below.
+  const unit = unitsOf(tokens).of.get(index);
+  if (unit) {
+    if (BLANK.test(unit.inner)) return { cut: [unit.start, unit.end] };
+    if (unit.kind === "env" && unit.head.includes(index)) {
+      return {
+        caret: forward ? snap(value, tokens[unit.head.at(-1)].end) : snap(value, unit.start, true),
+      };
+    }
+    if (unit.kind === "env" && unit.tail.includes(index)) {
+      return {
+        caret: forward ? snap(value, unit.end) : snap(value, tokens[unit.tail[0]].start, true),
+      };
+    }
+  }
+
+  // `\bigl(` and its kin: a size and a delimiter, one piece.
+  const sized = (at) => /^\\[bB]igg?[lmr]?$/.test(tokens[at]?.text.trim() || "");
+  if (forward && sized(index)) return { cut: [token.start, tokens[index + 1]?.end ?? token.end] };
+  if (!forward && sized(index - 1)) return { cut: [tokens[index - 1].start, token.end] };
 
   const blankGroups = (structure) =>
     structure.groups.every(({ open, close }) =>
@@ -207,18 +331,34 @@ export function removal(value, from, to, forward = false) {
   return { cut: [token.start, token.end] };
 }
 
-// Whether a selection holds whole pieces and structures: both ends are stops
-// and its braces pair up inside it.
+// Whether a selection holds whole pieces and structures: both ends are
+// stops, its braces pair up inside it, and every part of `\left … \right` or
+// of an environment in it (`&` and `\\` included) comes with its whole
+// structure. Unpaired, those parts never fit. Also what a pasted text must
+// be to stay LaTeX.
 export function balanced(value, from, to) {
   const stops = stopsOf(value);
   if (!stops.includes(from) || !stops.includes(to)) return false;
+  const tokens = tokensOf(value);
+  const { of } = unitsOf(tokens);
   let depth = 0;
-  for (const token of tokensOf(value.slice(from, to))) {
+  for (const [index, token] of tokens.entries()) {
+    if (token.start < from || token.end > to) continue;
     if (token.kind === "open") depth++;
     if (token.kind === "close" && --depth < 0) return false;
+    const unit = of.get(index);
+    if (unit ? unit.start < from || unit.end > to : FRAME.test(token.text.trim())) return false;
   }
-  if (depth !== 0) return false;
-  return !/\\(?:left|right|begin|end)(?![a-zA-Z])|(?<!\\)&|\\\\/.test(value.slice(from, to));
+  return depth === 0;
+}
+
+const FRAME = /^(?:\\(?:left|right|middle|begin|end)|&|\\\\)$/;
+
+// Whether a selection may be removed or typed over: when it is balanced, or
+// is the whole formula (which nothing left can break, even a formula broken
+// with the code shown).
+export function removable(value, from, to) {
+  return (from === 0 && to === value.length) || balanced(value, from, to);
 }
 
 // What a typed text is written as: characters LaTeX reads otherwise escaped;
