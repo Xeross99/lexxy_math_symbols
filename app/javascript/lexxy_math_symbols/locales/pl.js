@@ -7,15 +7,15 @@ export default {
     searchLabel: "Szukaj symbolu",
     searchResults: "Wyniki wyszukiwania",
     resultCount: "Wyniki: {count}",
-    nothingFound: "Nic nie znaleziono.",
+    nothingFound: "Nic nie znaleziono. Spróbuj innego słowa albo przejrzyj zakładki.",
     recentEmpty: "Tu pojawią się użyte symbole.",
     // {button}: the toolbar's block formula button (its icon in the heading,
     // its name in a tile's title).
     blockOnly:
-      "Działa tylko we wzorze w osobnym wierszu – taki wzór wstawisz przyciskiem {button} na pasku narzędzi",
+      "Działa tylko we wzorze w osobnym wierszu – wstawisz go przyciskiem {button} na pasku narzędzi. Ten wzór najpierw zamknij („Gotowe”): pusty zniknie sam, a zbędny usuniesz w tekście Backspace’em.",
     // A name quoted in the text, e.g. a button's in blockOnly.
     quote: "„{text}”",
-    inputPlaceholder: "Tu pojawi się zapis wzoru – możesz go też wpisać",
+    inputPlaceholder: "Kod LaTeX wzoru – możesz go tu edytować",
     // The old header hint; nextSlotTitle replaces it.
     slotHint: "Ctrl+] – następne puste miejsce",
     nextSlot: "Następne miejsce →",
@@ -24,11 +24,11 @@ export default {
     doneTitle: "Zapisz wzór i zamknij (Esc)",
     undo: "Cofnij",
     undoTitle: "Cofnij ostatnią zmianę",
-    help: "Kliknij symbol, a trafi do wzoru. Możesz też pisać z klawiatury: tekst trafi do niebieskiego miejsca. Kliknij kwadracik, aby w nim pisać. „Gotowe” lub kliknięcie obok zapisuje.",
+    help: "Kliknij symbol albo pisz: tekst trafia do niebieskiego miejsca; kliknij kwadracik, by w nim pisać. Backspace usuwa po kawałku. „Gotowe” zapisuje wzór.",
     showCode: "Pokaż kod",
-    showCodeTitle: "Pokaż zapis wzoru w LaTeX-u",
+    showCodeTitle: "Dla znających LaTeX: pokaż zapis wzoru jako kod",
     hideCode: "Ukryj kod",
-    hideCodeTitle: "Ukryj zapis wzoru w LaTeX-u",
+    hideCodeTitle: "Ukryj kod LaTeX i wróć do pisania w samym wzorze",
     emptyInline: "Kliknij, aby wpisać wzór",
     emptyBlock: "Kliknij, aby wpisać wzór lub wybrać symbol",
     insertInline: "Wstaw wzór w zdaniu",

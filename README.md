@@ -16,6 +16,37 @@ It builds on [lexxy-math](https://github.com/CharlieLeee/lexxy-math). The saved 
 
 <img src="docs/palette.png" width="100%" alt="The formula panel: the quadratic formula being written, an empty box marking the missing denominator, and the symbol palette below">
 
+## Writing a formula
+
+For teachers and pupils who only use the palette. The interface is in Polish or English, whichever
+language the page is in.
+
+1. Click a formula button on the toolbar: **Insert a formula within the text** / „Wstaw wzór w
+   zdaniu” or **Insert a formula on its own line** / „Wstaw wzór w osobnym wierszu”. Or click an empty
+   formula ("Click to write a formula" / „Kliknij, aby wpisać wzór”).
+2. Click a symbol below the formula. A fraction, a root or a power comes with light **boxes**: the
+   places still to fill in.
+3. Type on the keyboard. What you type goes into the **blue** place. Click a box to write in it, or
+   click **Next blank** / „Następne miejsce →”.
+4. **Backspace** deletes one symbol at a time. At the start of a place it moves to the place before it
+   (from the denominator to the numerator). A fraction or a root disappears once all its places are
+   empty.
+5. Can't find a symbol? Search for it in your own words: "pierwiastek", "ułamek", "mniejsze lub
+   równe", "square root". Or browse the tabs.
+6. Click **Done** / „Gotowe” (or anywhere outside the panel) to save the formula. **Undo** /
+   „Cofnij” takes back the last change.
+
+A formula left empty disappears when you close it. To remove a finished one, put the cursor right after
+it in the text and press Backspace.
+
+Some templates (rows aligned at the equals sign, a numbered equation) work only in a formula on its
+own line. In a formula within the text they are faded: close the formula and insert a new one with
+**Insert a formula on its own line** / „Wstaw wzór w osobnym wierszu”.
+
+You never have to see LaTeX. **Show code** / „Pokaż kod” is for those who know it: it shows the formula
+as LaTeX code, which you can edit directly. While the code is shown, Backspace works as usual, one
+character at a time.
+
 ## What you get
 
 - **971 symbols in 18 tabs.** Everything KaTeX can draw. The first tab has what school uses most.
@@ -154,6 +185,7 @@ All the keys are in [`locales/en.js`](app/javascript/lexxy_math_symbols/locales/
 | Tab | Formula box → search → tabs → symbols |
 | Arrows | Move between tabs and symbols |
 | Enter | Insert the symbol (in search: the first result) |
+| Backspace / Delete | With the code hidden: remove one symbol; at the edge of a place, move to the place before / after it; a fraction or root whose places are all empty goes as a whole. After **Show code**: an ordinary Backspace / Delete in the LaTeX code |
 | Ctrl+] / Ctrl+Shift+] | Next / previous blank |
 | Ctrl+Z / Cmd+Z | Undo |
 | Esc | Clear the search, then save and close |
