@@ -11,7 +11,15 @@ import {
 } from "lexxy_math_symbols/i18n";
 import { FULL_SET, editorSymbolSet } from "lexxy_math_symbols/sets";
 import { MATH_BLOCK_ICON } from "lexxy_math_symbols/icons";
-import { balanced, removal, snap, stopsOf, typed } from "lexxy_math_symbols/structure";
+import {
+  balanced,
+  removable,
+  removal,
+  snap,
+  stopsOf,
+  tokensOf,
+  typed,
+} from "lexxy_math_symbols/structure";
 
 const RECENT_KEY = "lexxy-math-symbols:recent";
 const RECENT_LIMIT = 30;
@@ -102,9 +110,10 @@ export function slotsOf(value) {
 
 // The preview with a template's places shown. lexxy-math draws `\frac{}{}`
 // as a bare line, which looks as if nothing went in: each empty place (see
-// slotsOf; not an empty [], an optional argument such as \sqrt[]{}'s index)
-// gets a square. A filled one (a non-empty {} argument, see filledPlacesOf: `2a`
-// in \frac{…}{2a}) gets a light frame. A click on either puts the caret
+// slotsOf; of the empty [] only \sqrt[]{}'s index, see shownSlotsOf) gets a
+// square. A filled one (a non-empty {} argument, an environment's cell, a
+// side of \over, see filledPlacesOf: `2a` in \frac{…}{2a}) gets a light
+// frame. A click on either puts the caret
 // there (`placeAt`), so a place is filled or changed without finding it in
 // the LaTeX.
 //
@@ -117,41 +126,276 @@ export function slotsOf(value) {
 // Only the preview: the input's text never changes.
 const SLOT_COLOR = "#0a0b";
 const FIELD_COLOR = "#0a0c";
-const MARK_COLOR = /#0a0[bc][0-9a-f]{2}/i;
+const CARET_COLOR = "#0a0d";
+const MARK_COLOR = /#0a0[bcd][0-9a-f]{2}/i;
+// The caret, with the code hidden: a rule from a letter's depth to a digit's
+// height, of no height for KaTeX (\smash) and no width, so the formula round
+// it never moves; the stylesheet draws it as a thin bar. Not \rlap: its box
+// is placed absolutely with no top, and in KaTeX's stacked layers (a cell, a
+// numerator, a script) the bar slid down by half a line. Not a width and a
+// kern back: without KaTeX's stylesheet the rule has no border, the kern
+// stays. In mu (18mu = 1em), which a script scales down as it does its
+// letters (a rule's em stays the text's): -0.2em to 0.65em, as a taller box
+// grows CSS's line in plain text by a pixel.
+const CARET_MARK = String.raw`\smash{\textcolor{${CARET_COLOR}00}{\rule[-3.6mu]{0mu}{15.3mu}}}`;
 const hex = (at) => at.toString(16).padStart(2, "0");
 const slotMark = (at) => String.raw`\textcolor{${SLOT_COLOR}${hex(at)}}{\square}`;
 
-// The empty places the preview shows a square for (an empty [] has none).
+// The empty places the preview shows a square for: an empty [] only as a
+// root's index (\sqrt[]{x}, a small square); elsewhere an optional argument
+// takes a dimension or a name, which a square would break.
 function shownSlotsOf(value) {
-  return slotsOf(value).filter((slot) => value[slot.start - 1] !== "[");
+  return slotsOf(value).filter(
+    (slot) => value[slot.start - 1] !== "[" || /\\sqrt\s*\[$/.test(value.slice(0, slot.start)),
+  );
 }
 
-// The filled places: every {…} with something in it (not blank, see BLANK),
-// but the names after
-// \begin and \end. Each is { start, end }: its content, between the braces.
+// The filled places (each with something in it, not blank, see BLANK):
+// - every {…} argument, but an environment's name and arguments, and a
+//   group with one \over (or its kin) in it, whose sides are places instead
+//   (`{1 \over 2a}`; so is a whole formula with one \over);
+// - every cell of an environment (between \begin{…}, &, \\ and \end{…}).
+// Each is { start, end, from, to, side }: start to end is what its frame goes
+// round (a cell's or a side's without the white space round it), from to to
+// the whole place (the caret anywhere there is in it); `side` marks a
+// fraction's numerator or denominator (its press area is the line's width).
+const INFIX_AT = new RegExp(`^(?:${INFIX})`);
+// \begin{…} with its arguments (a column spec, a number of columns, the
+// alignment of matrix*).
+const BEGIN_AT =
+  /^\\begin\s*\{(?:(?:array|darray|subarray|alignat\*?|alignedat)\}(?:\s*\[[^\]]*\])?\s*\{[^{}]*\}|[a-zA-Z]+\*\}(?:\s*\[[^\]]*\])?|[a-zA-Z*]+\})/;
+const END_AT = /^\\end\s*\{[a-zA-Z*]+\}/;
+const ROW_AT = /^\\\\(?:\s*\[[^\]]*\])?/;
+const RULES = /^(?:\s*\\h(?:dash)?line(?![a-zA-Z]))+/;
 export function filledPlacesOf(value) {
   const fields = [];
-  const open = [];
+  const blank = new RegExp(`^${BLANK}$`);
+  const push = (from, to, { trim = false, side = false } = {}) => {
+    if (trim) from += value.slice(from, to).match(RULES)?.[0].length ?? 0;
+    if (blank.test(value.slice(from, to))) return;
+    let start = from;
+    let end = to;
+    if (trim) {
+      while (/\s/.test(value[start])) start++;
+      while (/\s/.test(value[end - 1]) && value[end - 2] !== "\\") end--;
+    }
+    fields.push({ start, end, from, to, side });
+  };
+  // The sides of a group with one \over in it.
+  const sides = (group, end) => {
+    if (group.infix.length !== 1) return false;
+    const [infix] = group.infix;
+    push(group.start, infix.start, { trim: true, side: true });
+    push(infix.end, end, { trim: true, side: true });
+    return true;
+  };
+  const numerators = new Set();
+  const root = { kind: "root", start: 0, infix: [] };
+  const open = [root];
   for (let at = 0; at < value.length; at++) {
     const char = value[at];
+    const group = open.at(-1);
     if (char === "\\") {
-      at++;
+      const rest = value.slice(at);
+      const infix = group.kind !== "env" && INFIX_AT.exec(rest);
+      const begin = BEGIN_AT.exec(rest);
+      const row = group.kind === "env" && ROW_AT.exec(rest);
+      const end = group.kind === "env" && END_AT.exec(rest);
+      if (infix) {
+        group.infix.push({ start: at, end: at + infix[0].length });
+        at += infix[0].length - 1;
+      } else if (begin) {
+        open.push({ kind: "env", start: at + begin[0].length, infix: [] });
+        at += begin[0].length - 1;
+      } else if (row || end) {
+        push(group.start, at, { trim: true });
+        if (end) open.pop();
+        else group.start = at + row[0].length;
+        at += (row || end)[0].length - 1;
+      } else at++;
       continue;
     }
-    if (char === "{") open.push(at);
-    if (char === "}" && open.length) {
-      const brace = open.pop();
-      const named = /\\(?:begin|end)\s*$/.test(value.slice(0, brace));
-      const content = value.slice(brace + 1, at);
-      if (!named && !new RegExp(`^${BLANK}$`).test(content)) {
-        fields.push({ start: brace + 1, end: at });
-      }
+    if (char === "&" && group.kind === "env") {
+      push(group.start, at, { trim: true });
+      group.start = at + 1;
+    }
+    if (char === "{") open.push({ kind: "brace", brace: at, start: at + 1, infix: [] });
+    if (char === "}" && group.kind === "brace") {
+      open.pop();
+      const before = value.slice(0, group.brace);
+      // \frac's numerator, and the denominator right after it.
+      const closing = before.match(/\}\s*$/);
+      const numerator = /\\[dtc]?frac\s*$/.test(before);
+      if (numerator) numerators.add(at);
+      const side = numerator || (closing && numerators.has(group.brace - closing[0].length));
+      if (!sides(group, at)) push(group.start, at, { side });
     }
   }
-  return fields.sort((a, b) => a.start - b.start);
+  sides(root, value.length);
+  return fields.sort((a, b) => a.start - b.start || b.end - a.end);
 }
 
+// The commands that take no argument (a symbol such as \Delta, \sum): the
+// caret's bar may follow them. After any other command it would become its
+// argument (\hat x, \kern1em).
+let BARE_COMMANDS = null;
+const bareCommand = (text) => {
+  BARE_COMMANDS ??= new Set(
+    ITEMS.map((item) => item.insert.trim()).filter((insert) => /^\\[a-zA-Z]+$/.test(insert)),
+  );
+  return BARE_COMMANDS.has(text.trim());
+};
+const SCRIPT = /^[\^_']$/;
+
+// Where the preview shows the caret, with the code hidden: { edits } that put
+// the bar (CARET_MARK) at a stop of the caret (see stopsOf), or null where it
+// shows none: a selection, an empty place (its square, `--current`, is the
+// caret), a stop where the bar would change what the formula means (after
+// `^`, `_` or a command that takes an argument, unless what follows can be
+// braced with it). Before `^`, `_` or `'` the bar would be the script's base:
+// the base goes in braces with it (`{b|}^2`); right after `^`/`_` the
+// script's one piece does (`^{|2}`). Each edit is { at, text, rank } (see
+// previewLatex's fill: -1 goes left of a frame's closing brace at the same
+// place, 3 right of an opening).
+export function caretOf(value, from, to) {
+  if (from !== to || !value.trim() || !stopsOf(value).includes(from)) return null;
+  if (shownSlotsOf(value).some((slot) => slot.start <= from && from <= slot.end)) return null;
+  const tokens = tokensOf(value);
+  const next = tokens.findIndex((token) => token.start === from);
+  const prev = tokens.findIndex((token) => token.end === from);
+  const before = tokens[prev];
+  const after = tokens[next];
+  const plain = (token) =>
+    token &&
+    ((token.kind === "char" && !/^[\s&^_'{}[\]]$/.test(token.text)) ||
+      token.kind === "symbol" ||
+      (token.kind === "command" && bareCommand(token.text)));
+  // May the bar follow the token at `index` (nothing takes it as an argument)?
+  const free = (index) => {
+    const token = tokens[index];
+    if (!token) return true;
+    if (token.kind === "command") return bareCommand(token.text);
+    return !/^[\^_]$/.test(token.text);
+  };
+  if (after && SCRIPT.test(after.text)) {
+    if (!plain(before) || before.kind === "command" || !free(prev - 1)) return null;
+    return {
+      edits: [
+        { at: before.start, text: "{", rank: 3 },
+        { at: from, text: `${CARET_MARK}}`, rank: -1 },
+      ],
+    };
+  }
+  if (before && /^[\^_]$/.test(before.text)) {
+    if (!plain(after) || (after.kind === "command" && !free(next))) return null;
+    return {
+      edits: [
+        { at: from, text: `{${CARET_MARK}`, rank: 3 },
+        { at: after.end, text: "}", rank: -1 },
+      ],
+    };
+  }
+  if (!free(prev)) return null;
+  return { edits: [{ at: from, text: CARET_MARK, rank: null }] };
+}
+
+// The preview's LaTeX, drawn larger than the formula in the text: a \frac or
+// \binom outside a script becomes \dfrac or \dbinom, so a fraction in a
+// fraction (or any fraction of an inline formula) is drawn at the size of the
+// text, not of a script, and its places can be read and pressed. Only the
+// text given to KaTeX for the preview: the input and the saved formula never
+// see it. Not a global \displaystyle, which would move the limits of \sum and
+// \int of an inline formula. A script stays small: what follows ^ or _, the
+// index of \sqrt[…], the arguments of \tfrac, \tbinom, \overset, \underset,
+// \stackrel, \substack and of the x-arrows, smallmatrix and subarray, and
+// what follows \textstyle, \scriptstyle or \scriptscriptstyle in its group.
+// \cfrac is drawn large already; \over is left as it is. \frac → \dfrac keeps
+// every argument where it was, so the marks of previewLatex still fit.
+const SMALL_ARGUMENTS = {
+  tfrac: 2,
+  tbinom: 2,
+  overset: 1,
+  underset: 1,
+  stackrel: 1,
+  substack: 1,
+};
+const SMALL_STYLE = /^(?:text|script|scriptscript)style$/;
+const SMALL_ENVIRONMENT = /^\s*\{(smallmatrix|subarray)\}/;
+const X_ARROW = /^x[a-zA-Z]*(?:arrow|harpoons?|mapsto|tofrom|equal)$/;
+const LARGE = { frac: "dfrac", binom: "dbinom" };
+
+export function previewStyle(latex) {
+  // A group: whether it is small, what closes it, and whether the atoms that
+  // come next in it (the arguments of a command, a script) are small.
+  const groups = [{ small: false, close: null, next: [] }];
+  let out = "";
+  let bracket = false; // after \sqrt or an x-arrow: a `[` is a small index
+  for (let at = 0; at < latex.length; at++) {
+    const group = groups.at(-1);
+    const char = latex[at];
+    // Whether the atom starting here is small (it takes one queued place).
+    const atom = () => group.small || (group.next.length ? group.next.shift() : false);
+    if (/\s/.test(char)) {
+      out += char;
+      continue;
+    }
+    if (char === "[" && bracket) {
+      bracket = false;
+      groups.push({ small: true, close: "]", next: [] });
+      out += char;
+      continue;
+    }
+    bracket = false;
+    if (char === "\\") {
+      const name = /^\\(?:[a-zA-Z]+|[^])/.exec(latex.slice(at))[0].slice(1);
+      at += name.length;
+      if (name === "end" && group.close === "env") {
+        const env = SMALL_ENVIRONMENT.exec(latex.slice(at + 1));
+        if (env) {
+          groups.pop();
+          out += `\\end${env[0]}`;
+          at += env[0].length;
+          continue;
+        }
+      }
+      if (name === "begin") {
+        const env = SMALL_ENVIRONMENT.exec(latex.slice(at + 1));
+        if (env) {
+          atom();
+          out += `\\begin${env[0]}`;
+          at += env[0].length;
+          groups.push({ small: true, close: "env", next: [] });
+          continue;
+        }
+      }
+      if (SMALL_STYLE.test(name)) group.small = true;
+      const small = /^[a-zA-Z]/.test(name) ? atom() : false;
+      if (LARGE[name] && !small) {
+        out += `\\${LARGE[name]}`;
+        continue;
+      }
+      if (LARGE[name]) group.next.unshift(true, true);
+      if (SMALL_ARGUMENTS[name]) group.next.unshift(...Array(SMALL_ARGUMENTS[name]).fill(true));
+      if (X_ARROW.test(name)) group.next.unshift(true);
+      bracket = name === "sqrt" || X_ARROW.test(name);
+      out += `\\${name}`;
+      continue;
+    }
+    out += char;
+    if (char === "{") groups.push({ small: atom(), close: "}", next: [] });
+    else if (char === group.close && groups.length > 1) groups.pop();
+    else if (char === "^" || char === "_") group.next.unshift(true);
+    else atom();
+  }
+  return out;
+}
+
+// `options.caret`: { from, to } of the input's selection, to show the caret
+// (see caretOf); the rest goes to KaTeX.
 export function previewLatex(value, render = renderMath, options = {}) {
+  const { caret: selection, ...katexOptions } = options;
+  options = katexOptions;
+  const caret = selection ? caretOf(value, selection.from, selection.to) : null;
   const places = [
     ...shownSlotsOf(value)
       .slice(0, 256)
@@ -163,12 +407,14 @@ export function previewLatex(value, render = renderMath, options = {}) {
     ...filledPlacesOf(value)
       .slice(0, 256)
       .map((field, at) => ({ ...field, color: `${FIELD_COLOR}${hex(at)}`, wraps: true })),
+    ...(caret ? [{ color: `${CARET_COLOR}00`, caret }] : []),
   ];
   if (!places.length) return null;
   // KaTeX's red for what it cannot read (a command unknown in text mode), and
   // the marks it draws: an argument it ignores (\genfrac's delimiter) has none.
+  // Read as the preview draws it (previewStyle), the marks in.
   const read = (latex) => {
-    const html = render(latex, options);
+    const html = render(previewStyle(latex), options);
     if (html.includes("katex-error")) return null;
     return {
       failed: html.split("#cc0000").length,
@@ -188,7 +434,20 @@ export function previewLatex(value, render = renderMath, options = {}) {
     const edits = [];
     places.forEach((place, at) => {
       if (!chosen[at]) return;
-      if (place.wraps) {
+      if (place.caret) {
+        // Left of a frame's closing brace at the same place (the caret is in
+        // the frame, `ada|}`), right of an opening one (`{|ada`).
+        for (const edit of place.caret.edits) {
+          const closes = places.some((other) => other.wraps && other.end === edit.at);
+          edits.push({
+            at: edit.at,
+            end: edit.at,
+            text: edit.text,
+            rank: edit.rank ?? (closes ? -1 : 3),
+            size: 0,
+          });
+        }
+      } else if (place.wraps) {
         edits.push({ at: place.end, end: place.end, text: "}", rank: 0, size: 0 });
         edits.push({
           at: place.start,
@@ -214,7 +473,7 @@ export function previewLatex(value, render = renderMath, options = {}) {
       places.every((place, at) => !chosen[at] || marked.shown.has(place.color))
     );
   };
-  const choicesOf = (place) => (place.wraps ? [true] : place.marks);
+  const choicesOf = (place) => (place.wraps || place.caret ? [true] : place.marks);
   const chosen = places.map((place) => choicesOf(place)[0]);
   if (fits(chosen)) return fill(chosen);
   // One place at a time: the first mark that keeps the formula whole and
@@ -250,30 +509,86 @@ function markPlaces(preview, value) {
       pieces.set(at, [...(pieces.get(at) || []), element]);
     }
   }
+  // The caret's bar: drawn by the stylesheet (it blinks), never read out.
+  for (const element of preview.querySelectorAll(`.katex-html [style*="${CARET_COLOR}"]`)) {
+    element.style.removeProperty("color");
+    element.classList.add("lexxy-math-symbols__caret");
+    element.setAttribute("aria-hidden", "true");
+  }
+  for (const element of preview.querySelectorAll(`[mathcolor^="${CARET_COLOR}"]`)) {
+    element.remove();
+  }
   for (const element of preview.querySelectorAll(
     `[mathcolor^="${SLOT_COLOR}"], [mathcolor^="${FIELD_COLOR}"]`,
   )) {
     element.removeAttribute("mathcolor");
   }
+  // MathML's copy of the source: the formula's own LaTeX, not the marks.
+  const source = preview.querySelector('.katex-mathml annotation[encoding="application/x-tex"]');
+  if (source) source.textContent = value;
 
   framePlaces(preview, value, pieces);
   // KaTeX's stylesheet and fonts may come after the first drawing (a CDN):
-  // the frames follow the formula's size.
+  // the frames follow the formula's size, and are drawn again once the fonts
+  // are in (a letter's ink is measured in its font).
   const formula = preview.querySelector(".katex-html") || preview.firstElementChild;
   RESIZES.get(preview)?.disconnect();
   if (formula && window.ResizeObserver) {
     const observer = new ResizeObserver(() => framePlaces(preview, value, pieces));
     observer.observe(formula);
+    // The preview's own size too: the formula moves in it (centred) when its
+    // padding or width changes (the code shown or hidden).
+    observer.observe(preview);
     RESIZES.set(preview, observer);
   }
+  document.fonts?.ready.then(() => {
+    if (formula?.isConnected) framePlaces(preview, value, pieces);
+  });
 }
 
 const RESIZES = new WeakMap();
 
+// A frame's room round what it frames, in pixels: less above and below, where
+// a numerator's frame would touch the fraction's line.
+const ROOM = { x: 3, y: 2 };
+// A frame's least size, in the formula's em: a frame round a digit of a small
+// fraction would be lower than the letters round it.
+const LEAST = { width: 0.9, height: 1.1 };
+// A frame's least distance from a fraction's line, in pixels: the current
+// frame's ring (box-shadow 2px in palette.css) and 1px of air.
+const CLEAR = 3;
+
+// The span [from, to] grown to `least`, evenly, within [min, max]: what does
+// not fit on one side goes to the other; a span over a limit is cut to it.
+// (A frame's width; its height stays centred on the ink, framePlaces.)
+function grown(from, to, least, min, max) {
+  const more = Math.max(0, least - (to - from));
+  let low = Math.max(min, Math.min(from, from - more / 2));
+  let high = Math.min(max, to + Math.max(0, more - (from - low)));
+  low = Math.max(min, Math.min(low, high - least));
+  if (high < low) high = low = (Math.max(min, from) + Math.min(max, to)) / 2;
+  return [low, high];
+}
+
 function framePlaces(preview, value, pieces) {
   for (const old of preview.querySelectorAll(".lexxy-math-symbols__field")) old.remove();
   const fields = filledPlacesOf(value);
-  const frame = preview.getBoundingClientRect();
+  // The frames are placed from the preview's padding box (inside its border).
+  const bounds = preview.getBoundingClientRect();
+  const frame = {
+    left: bounds.left + preview.clientLeft - preview.scrollLeft,
+    top: bounds.top + preview.clientTop - preview.scrollTop,
+  };
+  const em = parseFloat(getComputedStyle(preview.querySelector(".katex") || preview).fontSize);
+  const lines = [...preview.querySelectorAll(".frac-line")].map((line) => {
+    const box = line.getBoundingClientRect();
+    return {
+      left: box.left - frame.left,
+      right: box.right - frame.left,
+      top: box.top - frame.top,
+      bottom: box.bottom - frame.top,
+    };
+  });
   for (const [at, elements] of pieces) {
     const field = fields[at];
     if (!field) continue;
@@ -292,14 +607,78 @@ function framePlaces(preview, value, pieces) {
     // when the caret is in it: frames in frames are clutter.
     if (inside.length) box.dataset.outer = "";
     box.setAttribute("aria-hidden", "true");
-    const left = Math.min(...boxes.map((b) => b.left)) - frame.left + preview.scrollLeft;
-    const top = Math.min(...boxes.map((b) => b.top)) - frame.top + preview.scrollTop;
-    const right = Math.max(...boxes.map((b) => b.right)) - frame.left + preview.scrollLeft;
-    const bottom = Math.max(...boxes.map((b) => b.bottom)) - frame.top + preview.scrollTop;
-    box.style.left = `${left - 3}px`;
-    box.style.top = `${top - 3}px`;
-    box.style.width = `${right - left + 6}px`;
-    box.style.height = `${bottom - top + 6}px`;
+    const ink = {
+      left: Math.min(...boxes.map((b) => b.left)) - frame.left,
+      top: Math.min(...boxes.map((b) => b.top)) - frame.top,
+      right: Math.max(...boxes.map((b) => b.right)) - frame.left,
+      bottom: Math.max(...boxes.map((b) => b.bottom)) - frame.top,
+    };
+    // At least LEAST, grown evenly, but never over a fraction's line that is
+    // not its own content (a numerator's frame over its own line, a frame in
+    // a numerator over the outer line), its 2px ring included (CLEAR). Wider
+    // is fine: what it cannot grow towards a line beside it, it grows away
+    // from it. Taller only as far as it fits both above and below: else the
+    // frame is lower, even ROOM cut (the press zone, HIT, stays large).
+    const outside = lines.filter(
+      (line) =>
+        !(
+          line.left < ink.right &&
+          ink.left < line.right &&
+          line.top < ink.bottom &&
+          ink.top < line.bottom
+        ),
+    );
+    // A line beside the ink (at its height, left or right of it) limits the
+    // frame's width; one above or under it, its height.
+    const beside = outside.filter((line) => line.top < ink.bottom && ink.top < line.bottom);
+    const [left, right] = grown(
+      ink.left - ROOM.x,
+      ink.right + ROOM.x,
+      LEAST.width * em,
+      Math.max(
+        ...beside.filter((line) => line.right <= ink.left).map((line) => line.right + CLEAR),
+        -Infinity,
+      ),
+      Math.min(
+        ...beside.filter((line) => line.left >= ink.right).map((line) => line.left - CLEAR),
+        Infinity,
+      ),
+    );
+    // Lines within reach of the frame's ring, its ends included (a fraction's
+    // line shorter than the frame).
+    const across = outside.filter(
+      (line) => line.left < right + CLEAR && left - CLEAR < line.right && !beside.includes(line),
+    );
+    const ceiling = Math.max(
+      ...across.filter((line) => line.bottom <= ink.top).map((line) => line.bottom + CLEAR),
+      -Infinity,
+    );
+    const floor = Math.min(
+      ...across.filter((line) => line.top >= ink.bottom).map((line) => line.top - CLEAR),
+      Infinity,
+    );
+    // As much room above as below (a frame off-centre looks crooked).
+    const reach = Math.max(ROOM.y, (LEAST.height * em - (ink.bottom - ink.top)) / 2);
+    const room = Math.max(0, Math.min(reach, ink.top - ceiling, floor - ink.bottom));
+    let top = Math.max(ceiling, ink.top - room);
+    let bottom = Math.min(floor, ink.bottom + room);
+    // Cut into the ink on one side (a digit between two lines): the other
+    // side goes as far as it may, so the frame keeps what fits of the ink.
+    if (bottom < ink.bottom) top = Math.max(ceiling, ink.top - reach);
+    if (top > ink.top) bottom = Math.min(floor, ink.bottom + reach);
+    if (bottom < top) top = bottom = (top + bottom) / 2;
+    const fraction = field.side && elements[0].parentElement?.closest(".mfrac");
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+    box.style.width = `${right - left}px`;
+    box.style.height = `${bottom - top}px`;
+    // A numerator or a denominator is pressed anywhere over its fraction's
+    // line, not only on its ink (`1` over a long denominator).
+    if (fraction) {
+      const line = fraction.getBoundingClientRect();
+      box.dataset.hitLeft = Math.max(0, left - (line.left - frame.left));
+      box.dataset.hitRight = Math.max(0, line.right - frame.left - right);
+    }
     preview.append(box);
   }
   markCurrentPlace(preview.closest("lexxy-math-editor"));
@@ -325,7 +704,7 @@ export function markCurrentPlace(panel) {
       ?.classList.add("lexxy-math-symbols--current");
     return;
   }
-  const around = (place) => place.start <= from && to <= place.end;
+  const around = (place) => (place.from ?? place.start) <= from && to <= (place.to ?? place.end);
   const slot = shownSlotsOf(value).findIndex(around);
   let current = slot >= 0 ? preview.querySelector(`[data-slot="${slot}"]`) : null;
   if (!current) {
@@ -397,32 +776,62 @@ function measure(text) {
   return metrics.fontBoundingBoxAscent === undefined ? null : metrics;
 }
 
-// The place of the preview under a press: a square (or the nearest one a few
-// pixels away), else the smallest frame round the point. By position, not by
-// the event's target, as KaTeX's layers of a fraction may lie over a square
-// (a side of \above) and the frames let presses through.
+// The place of the preview under a press. By position, not by the event's
+// target, as KaTeX's layers of a fraction may lie over a square (a side of
+// \above) and the frames let presses through. A press on a square or a frame
+// (a side of a fraction: anywhere over its line) goes to the smallest of
+// those round it. Else each square and frame takes presses in a zone round
+// it, unseen: at least HIT pixels each way, and a square NEAR more round it;
+// of the zones round the press, the nearest place wins.
 const NEAR = 8;
-function placeUnder(preview, x, y) {
-  const away = (element) => {
-    const box = element.getBoundingClientRect();
-    return Math.hypot(
-      Math.max(box.left - x, 0, x - box.right),
-      Math.max(box.top - y, 0, y - box.bottom),
-    );
+const HIT = 24;
+
+// The area a place is pressed in, { real, zone }: its box (over its
+// fraction's line), and the larger zone round it.
+export function hitZoneOf(element) {
+  const box = element.getBoundingClientRect();
+  const real = {
+    left: box.left - Number(element.dataset.hitLeft || 0),
+    right: box.right + Number(element.dataset.hitRight || 0),
+    top: box.top,
+    bottom: box.bottom,
   };
-  let nearest = null;
-  let distance = NEAR;
-  for (const square of preview.querySelectorAll(".lexxy-math-symbols__slot[data-slot]")) {
-    const gap = away(square);
-    if (gap <= distance) [nearest, distance] = [square, gap];
-  }
-  if (nearest) return nearest;
-  const area = (element) => element.offsetWidth * element.offsetHeight;
-  return (
-    [...preview.querySelectorAll(".lexxy-math-symbols__field[data-field]")]
-      .filter((frame) => away(frame) === 0)
-      .sort((a, b) => area(a) - area(b))[0] || null
-  );
+  const near = element.dataset.slot === undefined ? 0 : NEAR;
+  const grow = (from, to) => Math.max(near, (HIT - (to - from)) / 2);
+  const x = grow(real.left, real.right);
+  const y = grow(real.top, real.bottom);
+  return {
+    real,
+    zone: {
+      left: real.left - x,
+      right: real.right + x,
+      top: real.top - y,
+      bottom: real.bottom + y,
+    },
+  };
+}
+
+function placeUnder(preview, x, y) {
+  const places = [
+    ...preview.querySelectorAll(
+      ".lexxy-math-symbols__slot[data-slot], .lexxy-math-symbols__field[data-field]",
+    ),
+  ].map((element) => ({ element, ...hitZoneOf(element) }));
+  const away = (box) =>
+    Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom));
+  const area = (box) => (box.right - box.left) * (box.bottom - box.top);
+  // Of two as large (frames grown to LEAST), the inner one: a square, else
+  // the later place (filledPlacesOf puts a place before those inside it).
+  const inner = (place) =>
+    place.element.dataset.slot === undefined ? Number(place.element.dataset.field) : Infinity;
+  const smaller = (a, b) => {
+    const by = area(a.real) - area(b.real);
+    return Math.abs(by) >= 1 ? by : inner(b) - inner(a) || 0;
+  };
+  const hit = places.filter((place) => away(place.real) === 0);
+  if (hit.length) return hit.sort(smaller)[0].element;
+  const near = places.filter((place) => away(place.zone) === 0);
+  return near.sort((a, b) => away(a.real) - away(b.real))[0]?.element || null;
 }
 
 // A click on a place of the preview: the caret goes into it (an empty place)
@@ -447,19 +856,32 @@ export function drawPreview(panel) {
   const preview = panel?.querySelector(".lexxy-math-editor__preview");
   if (!input || !preview) return;
   const options = { displayMode: panel.dataset.mode === "block" };
+  const hidden = panel.dataset.code === "hidden";
   // Nothing written yet: one square, where the typing will go (the code may
   // be hidden, so the preview is all there is to see).
   if (!input.value.trim()) {
-    preview.innerHTML = renderMath(slotMark(0), options);
+    preview.innerHTML = renderMath(previewStyle(slotMark(0)), options);
     markPlaces(preview, "");
     preview
       .querySelector(".lexxy-math-symbols__slot")
       ?.classList.add("lexxy-math-symbols--current");
     return;
   }
-  const latex = previewLatex(input.value, renderMath, options);
-  if (!latex?.trim()) return;
-  preview.innerHTML = renderMath(latex.trim(), options);
+  const caret = hidden ? { from: input.selectionStart, to: input.selectionEnd } : null;
+  const latex = previewLatex(input.value, renderMath, { ...options, caret });
+  if (!latex?.trim()) {
+    // No marks to show: lexxy-math's own drawing, drawn again without a
+    // caret drawn before (the caret moved to where it shows none, the code
+    // was shown) or with its fractions large (previewStyle).
+    const styled = previewStyle(input.value);
+    if (styled !== input.value || preview.querySelector(".lexxy-math-symbols__caret")) {
+      preview.innerHTML = renderMath(styled, options);
+      const source = preview.querySelector('annotation[encoding="application/x-tex"]');
+      if (source) source.textContent = input.value;
+    }
+    return;
+  }
+  preview.innerHTML = renderMath(previewStyle(latex.trim()), options);
   markPlaces(preview, input.value);
   markCurrentPlace(panel);
 }
@@ -584,8 +1006,10 @@ function guardStructure(input) {
       type.startsWith("insertFrom")
     ) {
       const data = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
-      if (from !== to && !balanced(value, from, to)) return event.preventDefault();
-      // A pasted formula with paired braces stays LaTeX; anything else is text.
+      // Typing over a selection removes it as Backspace would (see removal).
+      if (from !== to && !removable(value, from, to)) return event.preventDefault();
+      // A pasted formula whose braces, `\left … \right` and environments
+      // pair up stays LaTeX; anything else is text.
       const pasted = type.startsWith("insertFrom");
       const pairs = pasted && balanced(data, 0, data.length);
       const text = pairs ? data : typed(data);
@@ -602,6 +1026,20 @@ function guardStructure(input) {
 
   input.addEventListener("keydown", (event) => {
     if (!hidden() || event.isComposing) return;
+    // The hidden input is 1px wide, so its "lines" are a piece or two: Home,
+    // End, the arrows up and down (and Cmd+arrows on a Mac, Ctrl+Home/End)
+    // would stop anywhere. The formula is one line: they go to its start or
+    // its end (with Shift, the selection does).
+    const edge = lineEdge(event);
+    if (edge) {
+      event.preventDefault();
+      const { value, selectionStart: from, selectionEnd: to } = input;
+      if (!event.shiftKey) return moveTo(edge === "start" ? 0 : value.length);
+      if (edge === "start") input.setSelectionRange(0, to, "backward");
+      else input.setSelectionRange(from, value.length, "forward");
+      input.dispatchEvent(new Event("select", { bubbles: true }));
+      return;
+    }
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
@@ -616,13 +1054,27 @@ function guardStructure(input) {
     );
   });
 
-  // Wherever else the caret lands (Home, End, a click, the arrows up and
-  // down), it goes to the nearest place between pieces.
+  // Wherever else the caret lands (a click, Alt+arrows), it goes to the
+  // nearest place between pieces.
   input.addEventListener("keyup", () => {
     if (!hidden()) return;
     const { value, selectionStart: from, selectionEnd: to } = input;
     if (from === to && !stopsOf(value).includes(from)) moveTo(snap(value, from));
   });
+}
+
+// "start" or "end" for a key that goes to the start or the end of a line or
+// of the text (see guardStructure), else null. Alt (a word) is left alone.
+function lineEdge(event) {
+  if (event.altKey) return null;
+  const { key, metaKey, ctrlKey } = event;
+  if (key === "Home" || key === "End") return key === "Home" ? "start" : "end";
+  if (ctrlKey) return null; // Ctrl+arrows: a word on Windows and Linux
+  if (key === "ArrowUp" || key === "ArrowDown") return key === "ArrowUp" ? "start" : "end";
+  if (metaKey && (key === "ArrowLeft" || key === "ArrowRight")) {
+    return key === "ArrowLeft" ? "start" : "end";
+  }
+  return null;
 }
 
 // Whether KaTeX reads a LaTeX text without an error.
@@ -939,6 +1391,12 @@ export class MathSymbolsPalette extends HTMLElement {
     input.placeholder = t("inputPlaceholder", {}, this.locale);
     this.#showCode();
     drawPreview(panel);
+    // Once more when lexxy-math has focused the input and the panel is in
+    // its place (its next frame): the caret's place is marked, the frames
+    // fit, without a click.
+    requestAnimationFrame(() => {
+      if (!panel.hidden && input.matches(".lexxy-math-editor__input")) drawPreview(panel);
+    });
   }
 
   // The LaTeX input, shown or hidden (`data-code` on the panel): hidden by
@@ -1027,10 +1485,24 @@ export class MathSymbolsPalette extends HTMLElement {
         input.addEventListener(type, update);
       }
       // The caret moved: its place is marked in the preview (after an input
-      // the preview is drawn again, and marked then).
+      // the preview is drawn again, and marked then). With the code hidden
+      // the preview shows the caret itself: drawn again, once a frame.
+      let frame = null;
+      const redraw = () => {
+        const panel = this.closest("lexxy-math-editor");
+        if (frame !== null || panel?.dataset.code !== "hidden") return;
+        frame = requestAnimationFrame(() => {
+          frame = null;
+          if (input.matches(".lexxy-math-editor__input")) drawPreview(panel);
+        });
+      };
       for (const type of ["keyup", "click", "select", "selectionchange", "focus"]) {
-        input.addEventListener(type, () => markCurrentPlace(this.closest("lexxy-math-editor")));
+        input.addEventListener(type, () => {
+          markCurrentPlace(this.closest("lexxy-math-editor"));
+          redraw();
+        });
       }
+      input.addEventListener("input", redraw);
       // After lexxy-math's own listener, added when its panel was built.
       input.addEventListener("input", () => {
         const panel = this.closest("lexxy-math-editor");
@@ -1198,6 +1670,8 @@ export class MathSymbolsPalette extends HTMLElement {
       setCodeShown(!codeShown());
       this.#showCode();
       this.input?.focus();
+      const panel = this.closest("lexxy-math-editor");
+      if (panel && this.input?.matches(".lexxy-math-editor__input")) drawPreview(panel);
     });
     const done = this.#actionButton("done", () => this.#close());
     actions.append(undo, next, code, done);

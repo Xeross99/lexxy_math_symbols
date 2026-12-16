@@ -445,6 +445,16 @@ lexxy-math-symbols {
   padding: 1ch 0;
 }
 
+/* A formula in the text: lexxy-math's hover background takes the formula's
+   whole height, not only the font's (a fraction stood out of it, as if cut).
+   Inline-block keeps the text's baseline: it is the formula's. Border-box:
+   lexxy-math pads it (0 0.25ch), and the padding stays within the 100%. */
+.lexxy-math-inline {
+  display: inline-block;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+}
+
 /* An empty formula in the text: a hint to click it, not "$\ldots$". */
 .lexxy-math-inline--empty {
   color: var(--lexxy-color-ink-medium);
@@ -457,7 +467,7 @@ lexxy-math-symbols {
    \square there): lighter than the formula, so it reads as "fill me in", not
    as a real \square. */
 .lexxy-math-editor__preview .lexxy-math-symbols__slot {
-  color: var(--lexxy-color-ink-lighter);
+  color: var(--lexxy-color-ink-light);
   cursor: text;
 }
 
@@ -481,16 +491,19 @@ lexxy-math-symbols {
 }
 
 /* Under the formula (z-index within the preview), so a frame's edge never
-   hides a fraction's line or a root's bar. */
+   hides a fraction's line or a root's bar. Border-box: palette.js gives the
+   frame's outer size, border included. */
 .lexxy-math-symbols__field {
   position: absolute;
+  box-sizing: border-box;
   z-index: -1;
-  border: 1px solid var(--lexxy-color-ink-lightest);
+  border: 1px solid var(--lexxy-color-ink-lighter);
   border-radius: 3px;
   pointer-events: none;
 }
 
-/* The place the caret is in: what is typed goes there. */
+/* The place the caret is in: what is typed goes there. A square only changes
+   colour: a background or a ring round it would hide a fraction's line. */
 .lexxy-math-editor__preview .lexxy-math-symbols__slot.lexxy-math-symbols--current {
   color: var(--lexxy-color-accent-dark);
 }
@@ -504,12 +517,50 @@ lexxy-math-symbols {
 
 .lexxy-math-symbols__field.lexxy-math-symbols--current {
   border-color: var(--lexxy-color-accent-dark);
-  background: var(--lexxy-color-accent-lightest);
+  background: var(--lexxy-color-selected);
+  box-shadow: 0 0 0 2px var(--lexxy-color-selected-hover);
 }
 
 /* A click on a square puts the caret in its place. */
 .lexxy-math-editor__preview .lexxy-math-symbols__slot:hover {
   color: var(--lexxy-color-accent-dark);
+}
+
+/* The caret, with the code hidden (palette.js draws a thin bar of no width
+   where the typing goes): only while the hidden input has the focus, blinking
+   as a text caret does. By visibility, not opacity or a transform: no layer
+   of its own. A bar drawn again (each caret move) starts its blink anew. */
+.lexxy-math-editor__preview .lexxy-math-symbols__caret {
+  color: var(--lexxy-color-accent-dark);
+  visibility: hidden;
+}
+
+/* The bar's width: KaTeX's rule has none (it takes no room), a shadow round
+   it draws the bar. */
+.lexxy-math-editor__preview .lexxy-math-symbols__caret.katex-rule,
+.lexxy-math-editor__preview .lexxy-math-symbols__caret .katex-rule {
+  box-shadow: 0 0 0 0.03em currentColor;
+}
+
+lexxy-math-editor:has(.lexxy-math-editor__input:focus)
+  .lexxy-math-editor__preview
+  .lexxy-math-symbols__caret {
+  visibility: visible;
+  animation: lexxy-math-symbols-blink 1.06s steps(1) infinite;
+}
+
+@keyframes lexxy-math-symbols-blink {
+  50% {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  lexxy-math-editor:has(.lexxy-math-editor__input:focus)
+    .lexxy-math-editor__preview
+    .lexxy-math-symbols__caret {
+    animation: none;
+  }
 }
 
 /* The toolbar button's icon inside the block-only message. */
@@ -541,12 +592,23 @@ lexxy-math-editor[data-code="hidden"] .lexxy-math-editor__input {
   font-size: 16px;
 }
 
+/* The formula in the middle of the preview, also upright (palette.js places
+   the frames from where it is drawn, again when it moves). */
 lexxy-math-editor[data-code="hidden"] .lexxy-math-editor__preview {
+  display: grid;
+  align-content: center;
   border: 1px solid var(--lexxy-color-ink-lighter);
   border-radius: var(--lexxy-radius);
   cursor: text;
   min-block-size: 3em;
   padding: 1ch;
+}
+
+/* An inline formula, with its code hidden, a fifth larger than KaTeX draws it
+   (1.21em): a script's characters (the fraction in x^{\frac12}) are at least
+   11px, not 9.7px. Only the preview: the formula in the text keeps its size. */
+lexxy-math-editor[data-code="hidden"][data-mode="inline"] .lexxy-math-editor__preview .katex {
+  font-size: 1.452em;
 }
 
 lexxy-math-editor[data-code="hidden"]:has(.lexxy-math-editor__input:focus)

@@ -4,6 +4,7 @@ import {
   INSERT_INLINE_MATH_COMMAND,
   InlineMathNode,
   MathExtension,
+  renderMath,
 } from "lexxy-math";
 import { MathSymbolsPalette } from "lexxy_math_symbols/palette";
 import { MATH_BLOCK_ICON, MATH_INLINE_ICON } from "lexxy_math_symbols/icons";
@@ -67,6 +68,10 @@ export function installPalette() {
     },
   });
   window.addEventListener("resize", realign);
+  // lexxy-math links KaTeX's stylesheet at its first drawing: now, so that
+  // the stylesheet and fonts are in before the first panel opens and its
+  // frames are measured in them. Only the page's head changes.
+  renderMath("x");
 }
 
 const anchors = new WeakMap();

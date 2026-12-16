@@ -16,6 +16,12 @@ jobs:
         with:
           ruby-version: .ruby-version
           bundler-cache: true
+      # KaTeX's stylesheet and fonts, for the tests that measure the preview.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+      - run: yarn install --frozen-lockfile
       - run: bin/test
 
   catalog:

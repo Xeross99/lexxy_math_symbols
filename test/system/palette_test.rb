@@ -660,7 +660,7 @@ class PaletteTest < ApplicationSystemTestCase
   test "the help line shows until the first symbol goes in, and stays gone" do
     open_editor
     insert_inline_formula
-    assert_selector ".lexxy-math-symbols__help", text: "Kliknij symbol, a trafi do wzoru."
+    assert_selector ".lexxy-math-symbols__help", text: "Kliknij symbol albo pisz: tekst trafia do niebieskiego miejsca"
     choose '\pi'
     assert_no_selector ".lexxy-math-symbols__help"
     close_panel
@@ -693,7 +693,7 @@ class PaletteTest < ApplicationSystemTestCase
     insert_inline_formula
     palette.find(".lexxy-math-symbols__search").set("align")
     assert_includes item('\begin{align*} ‸ \end{align*}')["title"].lines.last,
-      "Działa tylko we wzorze w osobnym wierszu – taki wzór wstawisz przyciskiem „Wstaw wzór w osobnym wierszu” na pasku narzędzi"
+      "Działa tylko we wzorze w osobnym wierszu – wstawisz go przyciskiem „Wstaw wzór w osobnym wierszu” na pasku narzędzi. Ten wzór najpierw zamknij („Gotowe”)"
   end
 
   test "a category's name finds its entries by a whole word only, where other entries fit the word" do
@@ -854,13 +854,16 @@ class PaletteTest < ApplicationSystemTestCase
     assert_equal '{ 12\above{1pt} 3}', latex_input.value
   end
 
-  test "the preview's squares fill an environment's empty cells, keep \\sqrt[]'s index empty and never break the formula" do
+  test "the preview's squares fill an environment's empty cells and \\sqrt[]'s index, never another [], and never break the formula" do
     open_editor
     insert_block_formula
     latex = ->(value) { evaluate_script("window.lexxyMathSymbols.previewLatex(#{value.to_json})") }
     assert_nil latex.("x^2 + 1")
     assert_nil latex.('\frac{1}{')
-    assert_equal '\sqrt[]{\textcolor{#0a0b00}{\square}}', latex.('\sqrt[]{}')
+    assert_equal '\sqrt[\textcolor{#0a0b00}{\square}]{\textcolor{#0a0b01}{\square}}', latex.('\sqrt[]{}')
+    # An optional argument but a root's index takes a size or a name: no square.
+    assert_no_match(/0a0b/, latex.('\xrightarrow[]{a}').to_s)
+    assert_nil latex.('a \\\\[] b')
     assert_equal '\text{$\textcolor{#0a0b00}{\square}$}', latex.('\text{}')
     assert_nil latex.('\textcolor{}{}')
     assert_equal '\fbox{$\textcolor{#0a0b00}{\square}$}', latex.('\fbox{}')
@@ -878,12 +881,12 @@ class PaletteTest < ApplicationSystemTestCase
   test "lexxy-math's LaTeX input has a placeholder in the editor's language" do
     open_editor
     insert_inline_formula
-    assert_equal "Tu pojawi się zapis wzoru – możesz go też wpisać", latex_input["placeholder"]
+    assert_equal "Kod LaTeX wzoru – możesz go tu edytować", latex_input["placeholder"]
 
     visit edit_text_path(@text, lang: "en")
     find("#editor [contenteditable]").click
     insert_inline_formula
-    assert_equal "The formula's code shows here – you can also type it", latex_input["placeholder"]
+    assert_equal "The formula's LaTeX code – you can edit it here", latex_input["placeholder"]
   end
 
   test "the block-only message shows the block formula button's icon, named for screen readers" do
@@ -892,7 +895,7 @@ class PaletteTest < ApplicationSystemTestCase
     palette.find(".lexxy-math-symbols__search").set("align")
     item('\begin{align*} ‸ \end{align*}').click
     within(palette.find(".lexxy-math-symbols__heading")) do
-      assert_text "taki wzór wstawisz przyciskiem na pasku narzędzi", normalize_ws: true
+      assert_text "wstawisz go przyciskiem na pasku narzędzi. Ten wzór najpierw zamknij („Gotowe”)", normalize_ws: true
       icon = find(".lexxy-math-symbols__button-icon[role='img'][aria-label='„Wstaw wzór w osobnym wierszu”']")
       assert icon.has_selector?("svg[aria-hidden='true']")
     end
@@ -928,5 +931,479 @@ class PaletteTest < ApplicationSystemTestCase
     assert_operator seen["scrolled"], :>, 0
     assert seen["inside"]
     assert_equal page_scroll, evaluate_script("window.scrollY")
+  end
+
+  # A formula with its code hidden (the default), the caret at `caret`;
+  # KaTeX's stylesheet and fonts in, for the tests that measure the preview.
+  def hidden_formula(latex, caret: latex.length, block: true)
+    open_editor
+    block ? insert_block_formula : insert_inline_formula
+    load_katex_css
+    latex_input.set(latex)
+    find(".lexxy-math-symbols__code").click
+    assert_selector "lexxy-math-editor[data-code='hidden']"
+    put_caret(caret)
+  end
+
+  def hidden_input
+    find("lexxy-math-editor .lexxy-math-editor__input", visible: :all)
+  end
+
+  def put_caret(at)
+    execute_script(<<~JS, hidden_input, at)
+      arguments[0].focus();
+      arguments[0].setSelectionRange(arguments[1], arguments[1]);
+      arguments[0].dispatchEvent(new Event("select"));
+    JS
+  end
+
+  def hidden_caret
+    evaluate_script("arguments[0].selectionStart", hidden_input)
+  end
+
+  # The caret's bar against the ink of the character drawn right before it,
+  # in that character's em: { top, bottom } (how far the bar's ends are from
+  # the ink's), its height in pixels, and the character.
+  def bar_against_glyph
+    sleep 0.05
+    evaluate_script(<<~JS)
+      (() => {
+        const formula = document.querySelector("lexxy-math-editor .lexxy-math-editor__preview .katex-html");
+        const caret = formula.querySelector(".lexxy-math-symbols__caret");
+        if (!caret) return null;
+        const rule = caret.querySelector(".katex-rule") || caret;
+        const bar = rule.getBoundingClientRect();
+        let glyph = null;
+        const texts = document.createTreeWalker(formula, NodeFilter.SHOW_TEXT);
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          if (!text.textContent.trim()) continue;
+          if (caret.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_PRECEDING) glyph = text;
+        }
+        const style = getComputedStyle(glyph.parentElement);
+        const pen = document.createElement("canvas").getContext("2d");
+        pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const ink = pen.measureText(glyph.textContent);
+        const range = document.createRange();
+        range.selectNodeContents(glyph);
+        const box = range.getClientRects()[0];
+        const baseline = box.top + ink.fontBoundingBoxAscent;
+        const em = parseFloat(style.fontSize);
+        return {
+          char: glyph.textContent,
+          top: (bar.top - (baseline - ink.actualBoundingBoxAscent)) / em,
+          bottom: (bar.bottom - (baseline + ink.actualBoundingBoxDescent)) / em,
+          height: bar.height,
+          drawn: getComputedStyle(rule).boxShadow !== "none",
+        };
+      })()
+    JS
+  end
+
+  # The preview is drawn again a frame after the caret moves: measured until
+  # the bar is beside `char`, for a second at most.
+  def assert_bar_beside(char)
+    measured = nil
+    20.times do
+      measured = bar_against_glyph
+      break if measured && measured["char"] == char && [ measured["top"], measured["bottom"] ].all? { |gap| gap.abs <= 0.25 }
+    end
+    assert measured, "a caret bar"
+    assert measured["drawn"], "the stylesheet draws the bar"
+    assert_equal char, measured["char"]
+    assert_in_delta 0, measured["top"], 0.25, "the bar's top by the top of #{char}: #{measured.inspect}"
+    assert_in_delta 0, measured["bottom"], 0.25, "the bar's bottom by the bottom of #{char}: #{measured.inspect}"
+    measured
+  end
+
+  def formula_width
+    evaluate_script("document.querySelector('lexxy-math-editor .lexxy-math-editor__preview .katex-html').getBoundingClientRect().width")
+  end
+
+  test "the caret's bar stands on the line beside the character it follows: in text, a cell, a denominator, a power" do
+    hidden_formula "r12 + a"
+    put_caret(3)
+    text = assert_bar_beside("12")
+
+    hidden_formula '\begin{cases}12 & \\\\ & \end{cases}', caret: 15
+    assert_bar_beside "12"
+    with_bar = formula_width
+    put_caret(0)
+    sleep 0.1
+    assert_in_delta with_bar, formula_width, 0.5, "the bar takes no room"
+
+    hidden_formula '\frac{1}{ab}'
+    put_caret(11)
+    assert_bar_beside "ab"
+
+    hidden_formula "x^{23}"
+    put_caret(5)
+    power = assert_bar_beside("23")
+    assert_operator power["height"], :<, text["height"], "smaller in a power"
+
+    # Braced with its base before a power, with the power's piece after ^.
+    hidden_formula "b^2"
+    put_caret(1)
+    assert_bar_beside "b"
+    put_caret(2)
+    sleep 0.2
+    assert_equal "b", bar_against_glyph["char"]
+  end
+
+  # [left, top, right, bottom] of the frames, by data-field, once the preview
+  # drawn again after the last caret move has settled.
+  def frames
+    sleep 0.2
+    evaluate_script(<<~JS)
+      (() => Object.fromEntries([...document.querySelectorAll("lexxy-math-editor .lexxy-math-symbols__field")].map((frame) => {
+        const box = frame.getBoundingClientRect();
+        return [frame.dataset.field, [box.left, box.top, box.right, box.bottom]];
+      })))()
+    JS
+  end
+
+  # [left, top, right, bottom] of the `nth` drawn text `text` of the formula.
+  def text_box(text, nth = 0)
+    evaluate_script(<<~JS, text, nth)
+      (() => {
+        const [wanted, nth] = arguments;
+        const formula = document.querySelector("lexxy-math-editor .lexxy-math-editor__preview .katex-html");
+        const texts = document.createTreeWalker(formula, NodeFilter.SHOW_TEXT);
+        const found = [];
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          if (text.textContent.trim() === wanted) found.push(text);
+        }
+        const range = document.createRange();
+        range.selectNodeContents(found[nth]);
+        const box = range.getBoundingClientRect();
+        return [box.left, box.top, box.right, box.bottom];
+      })()
+    JS
+  end
+
+  def assert_frames_around(frame, box, message = nil)
+    assert_operator frame[0], :<=, box[0], message
+    assert_operator frame[2], :>=, box[2], message
+    middle = (box[1] + box[3]) / 2
+    assert_operator frame[1], :<, middle, message
+    assert_operator frame[3], :>, middle, message
+  end
+
+  def overlap?(a, b)
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+  end
+
+  def click_at(x, y)
+    origin = evaluate_script("(() => { const box = document.querySelector('lexxy-math-editor .lexxy-math-editor__preview').getBoundingClientRect(); return [box.left, box.top]; })()")
+    preview_element = find("lexxy-math-editor .lexxy-math-editor__preview")
+    size = evaluate_script("(() => { const box = arguments[0].getBoundingClientRect(); return [box.width, box.height]; })()", preview_element)
+    page.driver.browser.action
+      .move_to(preview_element.native, (x - origin[0] - size[0] / 2).round, (y - origin[1] - size[1] / 2).round)
+      .click.perform
+  end
+
+  test "each cell of an environment is a place of its own: a frame round its content, a click puts the caret at its end" do
+    latex = '\begin{cases}12 & x-12 \\\\ x & 1233\end{cases}'
+    hidden_formula latex, caret: 0
+    boxes = frames
+    assert_equal %w[0 1 2 3], boxes.keys.sort
+    assert_frames_around boxes["0"], text_box("12")
+    # KaTeX draws an array column by column.
+    assert_frames_around boxes["1"], text_box("x", 1)
+    assert_frames_around boxes["1"], text_box("12", 1)
+    assert_frames_around boxes["2"], text_box("x")
+    assert_frames_around boxes["3"], text_box("1233")
+    boxes.values.combination(2).each { |a, b| assert_not overlap?(a, b), "frames #{a} and #{b} overlap" }
+
+    [ [ "0", latex.index("12 &") + 2 ], [ "1", latex.index("x-12") + 4 ], [ "2", latex.index("x & 1233") + 1 ], [ "3", latex.index("1233") + 4 ] ].each do |field, at|
+      frame = boxes[field]
+      click_at((frame[0] + frame[2]) / 2, (frame[1] + frame[3]) / 2)
+      assert_equal at, hidden_caret, "a click on cell #{field}"
+      assert_selector "lexxy-math-editor .lexxy-math-symbols__field.lexxy-math-symbols--current", count: 1
+      assert_selector "lexxy-math-editor .lexxy-math-symbols__field.lexxy-math-symbols--current[data-field='#{field}']"
+    end
+  end
+
+  test "a group with \\over has a frame per side; each side is pressed over the fraction's line's width" do
+    latex = 'r31 + {1 \over adasdasdasda}'
+    hidden_formula latex, caret: latex.index("{1") + 2
+    boxes = frames
+    assert_equal %w[0 1], boxes.keys.sort, "a numerator and a denominator, no frame round the fraction"
+    numerator, denominator = boxes["0"], boxes["1"]
+    assert_frames_around numerator, text_box("1")
+    assert_operator numerator[2] - numerator[0], :<, (denominator[2] - denominator[0]) / 3
+    assert_not overlap?(numerator, denominator)
+    current = "lexxy-math-editor .lexxy-math-symbols__field.lexxy-math-symbols--current"
+    assert_selector "#{current}[data-field='0']", count: 1
+
+    # Above the line, far left of the "1": the numerator; under it, the denominator.
+    click_at(denominator[0] + 4, (numerator[1] + numerator[3]) / 2)
+    assert_equal latex.index("{1") + 2, hidden_caret
+    put_caret(0)
+    click_at(denominator[0] + 4, (denominator[1] + denominator[3]) / 2)
+    assert_equal latex.length - 1, hidden_caret
+    assert_selector "#{current}[data-field='1']", count: 1
+
+    # \frac too: a press above its line's end goes to the numerator.
+    hidden_formula '\frac{1}{adasdasdasda}', caret: 0
+    boxes = frames
+    click_at(boxes["1"][2] - 4, (boxes["0"][1] + boxes["0"][3]) / 2)
+    assert_equal 7, hidden_caret
+  end
+
+  test "a saved formula opened again marks the caret's place without a click" do
+    @text.update!(body: '<p>Tekst <span class="math-inline" data-math="1 \over ab">1 \over ab</span>.</p>')
+    visit edit_text_path(@text)
+    load_katex_css
+    find("#editor .lexxy-math-inline").click
+    assert_selector "lexxy-math-editor:not([hidden])[data-code='hidden']"
+    assert_selector "lexxy-math-editor .lexxy-math-symbols__field", count: 2
+    assert_selector "lexxy-math-editor .lexxy-math-symbols__field.lexxy-math-symbols--current[data-field='1']", count: 1
+  end
+
+  test "a frame stands evenly round what it frames" do
+    hidden_formula '\frac{1}{2345}', caret: 0
+    frame = frames["1"]
+    digits = text_box("2345")
+    ink = evaluate_script(<<~JS)
+      (() => {
+        const formula = document.querySelector("lexxy-math-editor .lexxy-math-editor__preview .katex-html");
+        const texts = document.createTreeWalker(formula, NodeFilter.SHOW_TEXT);
+        let text;
+        for (text = texts.nextNode(); text && text.textContent !== "2345"; text = texts.nextNode());
+        const style = getComputedStyle(text.parentElement);
+        const pen = document.createElement("canvas").getContext("2d");
+        pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const metrics = pen.measureText(text.textContent);
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const baseline = range.getClientRects()[0].top + metrics.fontBoundingBoxAscent;
+        return [baseline - metrics.actualBoundingBoxAscent, baseline + metrics.actualBoundingBoxDescent];
+      })()
+    JS
+    assert_in_delta digits[0] - frame[0], frame[2] - digits[2], 1, "left and right: #{frame} round #{digits}"
+    assert_in_delta ink[0] - frame[1], frame[3] - ink[1], 1, "top and bottom: #{frame} round #{ink}"
+  end
+
+  test "the empty index of \\sqrt[] is a small square: a click there, and what is typed goes in; saved without it" do
+    hidden_formula '\sqrt[]{x}', caret: 0
+    # Found again after the preview's redraw a frame after the caret move.
+    selector = "lexxy-math-editor .lexxy-math-editor__preview .lexxy-math-symbols__slot[data-slot='0']"
+    sleep 0.2
+    sizes = evaluate_script("(() => { const square = document.querySelector(arguments[0]); return [square, square.closest('.katex')].map((element) => parseFloat(getComputedStyle(element).fontSize)); })()", selector)
+    assert_operator sizes.first, :<, sizes.last * 0.7, "small, as the index is"
+    find(selector).click
+    assert_equal 6, hidden_caret
+    assert_selector "lexxy-math-editor .lexxy-math-symbols__slot.lexxy-math-symbols--current[data-slot='0']"
+    press "3"
+    assert_equal '\sqrt[3]{x}', hidden_input.value
+    assert_no_selector "lexxy-math-editor .lexxy-math-editor__preview .lexxy-math-symbols__slot"
+
+    hidden_input.execute_script("this.value = arguments[0]; this.dispatchEvent(new Event('input', { bubbles: true }))", '\sqrt[]{x}')
+    put_caret(9)
+    press [ :control, "]" ]
+    assert_equal 6, hidden_caret
+    press "5"
+    close_panel
+    body = save
+    assert_includes body, 'data-math="\sqrt[5]{x}"'
+    assert_not_includes body, "square"
+  end
+
+  # { real, zone } of each square and frame of the preview, by "slot N" or
+  # "field N", as [left, top, right, bottom] (see hitZoneOf), once the preview
+  # drawn again after the last caret move has settled: the same zones over
+  # several frames and 100ms (at most 3s).
+  def hit_zones
+    evaluate_async_script(<<~JS)
+      const done = arguments[0];
+      import("lexxy_math_symbols/palette").then(({ hitZoneOf }) => {
+        const measure = () => {
+          const preview = document.querySelector("lexxy-math-editor .lexxy-math-editor__preview");
+          const edges = (box) => [box.left, box.top, box.right, box.bottom];
+          return Object.fromEntries([...preview.querySelectorAll("[data-slot], .lexxy-math-symbols__field")].map((element) => {
+            const { real, zone } = hitZoneOf(element);
+            const name = element.dataset.slot === undefined ? `field ${element.dataset.field}` : `slot ${element.dataset.slot}`;
+            return [name, { real: edges(real), zone: edges(zone) }];
+          }));
+        };
+        const begun = performance.now();
+        let last = null, since = begun, frames = 0;
+        const step = (now) => {
+          const zones = measure();
+          const seen = JSON.stringify(zones);
+          if (seen !== last) [last, since, frames] = [seen, now, 0];
+          else frames += 1;
+          if ((frames >= 5 && now - since >= 100) || now - begun > 3000) done(zones);
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+    JS
+  end
+
+  # The ink's height of the `nth` drawn text `text` of the preview, in pixels.
+  def ink_height(text, nth = 0)
+    evaluate_script(<<~JS, text, nth)
+      (() => {
+        const [wanted, nth] = arguments;
+        const formula = document.querySelector("lexxy-math-editor .lexxy-math-editor__preview .katex-html");
+        const texts = document.createTreeWalker(formula, NodeFilter.SHOW_TEXT);
+        const found = [];
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          if (text.textContent.trim() === wanted) found.push(text);
+        }
+        const style = getComputedStyle(found[nth].parentElement);
+        const pen = document.createElement("canvas").getContext("2d");
+        pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const ink = pen.measureText(found[nth].textContent);
+        return ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent;
+      })()
+    JS
+  end
+
+  def preview_annotation
+    evaluate_script("document.querySelector('lexxy-math-editor .lexxy-math-editor__preview annotation').textContent")
+  end
+
+  # Inline, KaTeX draws a fraction's parts as scripts (a fraction in one as a
+  # script's script, 9.7px): the preview draws \frac as \dfrac (previewStyle).
+  # Before: the "1" of the inner fraction 6.4px of ink (9.68px font), now 15.5px.
+  test "a fraction in a fraction of an inline formula is drawn large in the preview, its places pressed by the rule" do
+    latex = '\frac{a\frac{1}{2}}{b}'
+    hidden_formula latex, block: false, caret: 0
+    assert evaluate_script("document.fonts.check('20px KaTeX_Main')"), "measured in KaTeX's font, not a fallback"
+    assert_operator ink_height("1"), :>=, 13
+    assert_operator ink_height("2"), :>=, 13
+    assert_equal latex, preview_annotation, "MathML's source is the formula's own LaTeX"
+
+    zones = hit_zones
+    assert_equal [ "field 0", "field 1", "field 2", "field 3" ], zones.keys.sort
+    zones.each_value do |hit|
+      left, top, right, bottom = hit["zone"]
+      assert_operator right - left, :>=, 23.9
+      assert_operator bottom - top, :>=, 23.9
+    end
+
+    # The inner denominator: the caret after its "2".
+    real = zones["field 2"]["real"]
+    click_at((real[0] + real[2]) / 2, (real[1] + real[3]) / 2)
+    assert_equal latex.index("{2}") + 2, hidden_caret
+    assert_selector "lexxy-math-editor .lexxy-math-symbols__field.lexxy-math-symbols--current[data-field='2']"
+
+    # Left of the inner numerator's frame, in its zone but in the outer
+    # numerator's frame: the frame pressed wins over a zone.
+    inner, outer = zones["field 1"], zones["field 0"]["real"]
+    x = (inner["real"][0] + inner["zone"][0]) / 2
+    y = (inner["real"][1] + inner["real"][3]) / 2
+    assert_operator x, :>, outer[0]
+    click_at(x, y)
+    assert_equal latex.index("}}{b") + 1, hidden_caret, "the outer numerator's end"
+
+    # Right of a numerator's frame, in no frame: its zone.
+    hidden_formula '\frac{1}{2}', block: false, caret: 0
+    real, zone = hit_zones["field 0"].values_at("real", "zone")
+    assert_operator zone[2] - real[2], :>, 1
+    click_at((real[2] + zone[2]) / 2, (real[1] + real[3]) / 2)
+    assert_equal 7, hidden_caret
+  end
+
+  # Each frame with the current frame's 2px ring round it, and each fraction's
+  # line that is not inside the frame (a numerator's own fraction).
+  def frames_and_lines
+    hit_zones
+    evaluate_script(<<~JS)
+      (() => {
+        const preview = document.querySelector("lexxy-math-editor .lexxy-math-editor__preview");
+        const edges = (box) => [box.left, box.top, box.right, box.bottom];
+        const lines = [...preview.querySelectorAll(".frac-line")].map((line) => edges(line.getBoundingClientRect()));
+        return [...preview.querySelectorAll(".lexxy-math-symbols__field")].map((frame) => {
+          const [left, top, right, bottom] = edges(frame.getBoundingClientRect());
+          const inside = (line) => line[0] >= left && line[2] <= right && line[1] >= top && line[3] <= bottom;
+          return { field: frame.dataset.field, ring: [left - 2, top - 2, right + 2, bottom + 2], lines: lines.filter((line) => !inside(line)) };
+        });
+      })()
+    JS
+  end
+
+  # A frame grown to LEAST covered the short line of a fraction in a
+  # numerator (`1` and `2` read as three rows) and its ring the outer line.
+  test "a frame and its ring keep off every fraction's line but its own content's, ends included" do
+    [ [ '\frac{a\frac{1}{2}}{b}', true ], [ '\frac{a\frac{1}{}}{b}', true ], [ '\frac{a\frac{1}{}}{b}', false ],
+      [ '\frac{a\frac{1}{2}}{b}', false ], [ '\frac{1}{2}', true ], [ '\frac{x}{\frac{1}{2}}', true ] ].each do |latex, block|
+      hidden_formula latex, block: block, caret: 0
+      seen = frames_and_lines
+      assert_operator seen.size, :>=, 2, latex
+      assert_operator evaluate_script("document.querySelectorAll('lexxy-math-editor .frac-line').length"), :>=, 1
+      seen.each do |frame|
+        frame["lines"].each do |line|
+          air = [ line[0] - 1, line[1] - 1, line[2] + 1, line[3] + 1 ]
+          assert_not overlap?(frame["ring"], air), "#{latex} (#{block ? "block" : "inline"}): field #{frame["field"]} #{frame["ring"]} over a line #{line}"
+        end
+      end
+    end
+  end
+
+  test "a fraction in a power stays a script's size, its places still pressed" do
+    latex = 'x^{\frac{1}{2}}'
+    hidden_formula latex, block: false, caret: 0
+    assert evaluate_script("document.fonts.check('20px KaTeX_Main')"), "measured in KaTeX's font, not a fallback"
+    sizes = evaluate_script(<<~JS)
+      (() => {
+        const preview = document.querySelector("lexxy-math-editor .lexxy-math-editor__preview");
+        const texts = document.createTreeWalker(preview.querySelector(".katex-html"), NodeFilter.SHOW_TEXT);
+        const sizes = {};
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          if (text.textContent.trim()) sizes[text.textContent] = parseFloat(getComputedStyle(text.parentElement).fontSize);
+        }
+        return sizes;
+      })()
+    JS
+    assert_operator sizes["1"], :<, sizes["x"] * 0.6, "a script of a script, not a \\dfrac"
+    assert_operator sizes["1"], :>=, 11, "the inline preview a fifth larger: #{sizes}"
+    real = hit_zones["field 2"]["real"]
+    click_at((real[0] + real[2]) / 2, (real[1] + real[3]) / 2)
+    assert_equal latex.index("{2}") + 2, hidden_caret
+  end
+
+  test "the preview's large fractions are never saved" do
+    latex = '\frac{a\frac{1}{2}}{b} + \binom{n}{k}'
+    hidden_formula latex, block: false, caret: 0
+    assert_selector "lexxy-math-editor .lexxy-math-symbols__field"
+    close_panel
+    body = save
+    assert_includes body, %(data-math="#{latex}")
+    %w[dfrac dbinom 0a0b 0a0c 0a0d].each { |mark| assert_not_includes body, mark }
+  end
+
+  # The formula in the text: an inline-block, so lexxy-math's hover background
+  # covers the whole fraction; the text's line stays where it was.
+  test "an inline formula in the text spans its fraction's height, the text's baseline unmoved" do
+    latex = '\frac{a\frac{1}{2}}{b}'
+    @text.update!(body: %(<p>Tekst <span class="math-inline" data-math="#{latex}">#{latex}</span> dalej.</p>))
+    visit edit_text_path(@text)
+    load_katex_css
+    measure = <<~JS
+      (() => {
+        const formula = document.querySelector("#editor .lexxy-math-inline");
+        const drawn = formula.querySelector(".katex-html").getBoundingClientRect();
+        const own = formula.getBoundingClientRect();
+        const text = document.createTreeWalker(formula.closest("p"), NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.setStart(text, 0);
+        range.setEnd(text, 5);
+        const word = range.getBoundingClientRect();
+        return { drawn: [drawn.top, drawn.bottom], own: [own.top, own.bottom], word: [word.top, word.bottom], display: getComputedStyle(formula).display };
+      })()
+    JS
+    seen = evaluate_script(measure)
+    assert_equal "inline-block", seen["display"]
+    assert_operator seen["own"][0], :<=, seen["drawn"][0] + 0.5, "#{seen}"
+    assert_operator seen["own"][1], :>=, seen["drawn"][1] - 0.5, "#{seen}"
+    execute_script("document.querySelector('#editor .lexxy-math-inline').style.display = 'inline'")
+    before = evaluate_script(measure)
+    assert_in_delta before["word"][1], seen["word"][1], 0.5, "the text's baseline"
+    assert_in_delta before["word"][0], seen["word"][0], 2, "the line no more than 2px lower"
+    execute_script("document.querySelector('#editor .lexxy-math-inline').style.display = ''")
+    assert_includes save, %(data-math="#{latex}")
   end
 end
