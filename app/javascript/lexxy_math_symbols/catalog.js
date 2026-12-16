@@ -931,6 +931,172 @@ _{}^{} indeks dolny i potęga
 \tag{} numer równania
 \tag*{} etykieta równania
 \notag bez numeru
+\widehat{} szeroki daszek
+\check{} odwrócony daszek
+\widecheck{} szeroki odwrócony daszek
+\widetilde{} szeroka tylda nad literami
+\utilde{} dolna tylda pod literami
+\acute{} akcent ostry nad literą
+\grave{} akcent opadający nad literą
+\dddot{} litera z trzema kropkami nad
+\ddddot{} litera z czterema kropkami nad
+\breve{} łuczek nad literą
+\mathring{} kółko nad literą
+\overleftarrow{} strzałeczka w lewo nad literami
+\overleftrightarrow{} strzałeczka w obie strony nad literami
+\Overrightarrow{} podwójna strzałeczka nad literami
+\overleftharpoon{} półstrzałka w lewo nad literami
+\overrightharpoon{} półstrzałka w prawo nad literami
+\overgroup{} łuk nad literami
+\overlinesegment{} linia z końcami nad literami
+\underleftarrow{} strzałeczka w lewo pod literami
+\underrightarrow{} strzałeczka w prawo pod literami
+\underleftrightarrow{} strzałeczka w obie strony pod literami
+\undergroup{} łuk pod literami
+\underlinesegment{} linia z końcami pod literami
+\underbar{} krótkie podkreślenie litery
+\text{\textcircled{}} litera w kółku
+\mathbb{} podwójne litery zbiorów liczbowych
+\Bbb{} podwójne litery
+\mathcal{} kaligraficzne litery
+\mathscr{} pisane litery
+\mathfrak{} gotyckie litery
+\frak{} gotyckie litery
+\mathrm{} proste litery
+\mathit{} kursywa
+\mathbf{} pogrubienie
+\bold{} pogrubienie
+\boldsymbol{} pogrubienie symbolu
+\bm{} pogrubienie symbolu
+\pmb{} pogrubienie symbolu nadrukiem
+\mathsf{} bezszeryfowe litery
+\mathsfit{} bezszeryfowe litery kursywą
+\mathtt{} maszynowe litery
+\mathnormal{} zwykłe litery wzoru
+\text{} tekst we wzorze
+\textrm{} szeryfowy tekst
+\textsf{} bezszeryfowy tekst
+\texttt{} maszynowy tekst
+\textnormal{} zwykły tekst
+\textbf{} pogrubiony tekst
+\textmd{} średnio gruby tekst
+\textit{} kursywa w tekście
+\textup{} prosty tekst
+\emph{} wyróżniony tekst
+\text{\textcopyright} copyright w tekście
+\text{\textregistered} znak zastrzeżony w tekście
+\text{\lq} lewy pojedynczy cudzysłów
+\text{\rq} apostrof
+\text{\aa} a z kółkiem
+\text{\AA} angstrem
+\angl{} oznaczenie okresu renty w matematyce finansowej
+\angln oznaczenie okresu renty n
+\phase{} kąt fazowy
+\, cienki odstęp
+\: średni odstęp
+\; gruby odstęp
+\! ujemny cienki odstęp
+\negmedspace ujemny średni odstęp
+\negthickspace ujemny gruby odstęp
+~ twarda spacja
+\enspace pół dużego odstępu
+\quad duży odstęp
+\qquad podwójny duży odstęp
+\hspace{} odstęp o podanej szerokości
+\hspace*{} odstęp o podanej szerokości także na końcu wiersza
+\kern{} odstęp o podaną szerokość
+\mkern{} odstęp w jednostkach mu
+\hskip{} odstęp poziomy o podaną szerokość
+\mskip{} odstęp poziomy w jednostkach mu
+\phantom{} niewidoczne miejsce
+\hphantom{} niewidoczna szerokość
+\vphantom{} niewidoczna wysokość
+\smash{} bez wysokości
+\mathstrut wysokość nawiasu
+\mathllap{} nakładanie z lewej
+\mathrlap{} nakładanie z prawej
+\mathclap{} nakładanie na środku
+\llap{} nakładanie z lewej
+\rlap{} nakładanie z prawej
+\clap{} nakładanie na środku
+\raisebox{}{} podniesienie
+\rule{}{} prostokąt lub linia
+\vcenter{} wyśrodkowanie w pionie
+\hbox{} pudełko z tekstem
+\nobreak bez łamania wiersza
+\allowbreak możliwe łamanie wiersza
+\textcolor{red}{} kolor fragmentu
+\colorbox{yellow}{\(‸\)} tło jak zakreślacz
+\fcolorbox{red}{yellow}{\(‸\)} ramka z kolorowym tłem
+\fbox{\(‸\)} ramka wokół fragmentu
+\cancel{} skreślenie ukośne
+\bcancel{} skreślenie ukośne w drugą stronę
+\xcancel{} skreślenie na krzyż
+\sout{} przekreślenie poziome
+\mathchoice{}{}{}{} inna treść dla każdego rozmiaru wzoru
+\mathord{} traktuj jak literę
+\mathbin{} traktuj jak plus
+\mathrel{} traktuj jak znak równości
+\mathopen{} traktuj jak znak otwierający
+\mathclose{} traktuj jak znak zamykający
+\mathpunct{} traktuj jak przecinek
+\mathinner{} traktuj jak wielokropek
+\red{} czerwony
+\blue{} niebieski
+\green{} zielony
+\orange{} pomarańczowy
+\pink{} różowy
+\purple{} fioletowy
+\gray{} szary
+\kaBlue{} niebieski Khan Academy
+\kaGreen{} zielony Khan Academy
+\blueA{} bardzo jasny niebieski
+\blueB{} jasny niebieski
+\blueC{} niebieski pośredni
+\blueD{} ciemny niebieski
+\blueE{} bardzo ciemny niebieski
+\tealA{} bardzo jasny morski
+\tealB{} jasny morski
+\tealC{} morski pośredni
+\tealD{} ciemny morski
+\tealE{} bardzo ciemny morski
+\greenA{} bardzo jasny zielony
+\greenB{} jasny zielony
+\greenC{} zielony pośredni
+\greenD{} ciemny zielony
+\greenE{} bardzo ciemny zielony
+\goldA{} bardzo jasny złoty
+\goldB{} jasny złoty
+\goldC{} złoty pośredni
+\goldD{} ciemny złoty
+\goldE{} bardzo ciemny złoty
+\redA{} bardzo jasny czerwony
+\redB{} jasny czerwony
+\redC{} czerwony pośredni
+\redD{} ciemny czerwony
+\redE{} bardzo ciemny czerwony
+\maroonA{} bardzo jasny bordowy
+\maroonB{} jasny bordowy
+\maroonC{} bordowy pośredni
+\maroonD{} ciemny bordowy
+\maroonE{} bardzo ciemny bordowy
+\purpleA{} bardzo jasny fioletowy
+\purpleB{} jasny fioletowy
+\purpleC{} fioletowy pośredni
+\purpleD{} ciemny fioletowy
+\purpleE{} bardzo ciemny fioletowy
+\mintA{} najjaśniejszy miętowy
+\mintB{} bardzo jasny miętowy
+\mintC{} jasny miętowy
+\grayA{} najjaśniejszy szary
+\grayB{} bardzo jasny szary
+\grayC{} jasny szary
+\grayD{} dość jasny szary
+\grayE{} szary pośredni
+\grayF{} dość ciemny szary
+\grayG{} ciemny szary
+\grayH{} bardzo ciemny szary
+\grayI{} najciemniejszy szary
 `);
 
 const LISTS = [
@@ -1209,6 +1375,7 @@ const LISTS = [
         r`\begin{alignedat}{2} ‸ &= & \\ &= & \end{alignedat}`,
         r`\begin{alignedat}{2} a &= b & c \\ d &= e & f \end{alignedat}`,
         "wyrównanie kolumny",
+        { label: "wyrównanie w kolumnach" },
       ),
       t(
         r`\begin{gathered} ‸ \\ \end{gathered}`,
@@ -1237,36 +1404,37 @@ const LISTS = [
         { label: "kilka wierszy indeksu" },
       ),
       ...[
-        ["align", "wyrównanie numerowane"],
-        ["align*", "wyrównanie"],
-        ["gather", "wiersze numerowane"],
-        ["gather*", "wiersze"],
-        ["split", "równanie dzielone"],
-      ].map(([name, keywords]) =>
+        ["align", "wyrównanie numerowane", "wyrównanie względem znaku równości z numerami"],
+        ["align*", "wyrównanie", "wyrównanie względem znaku równości"],
+        ["gather", "wiersze numerowane", "wiersze jeden pod drugim z numerami"],
+        ["gather*", "wiersze", "wiersze jeden pod drugim"],
+        ["split", "równanie dzielone", "równanie podzielone na wiersze"],
+      ].map(([name, keywords, label]) =>
         t(
           `\\begin{${name}} ‸ \\end{${name}}`,
           `\\begin{${name}} a &= b \\\\ c &= d \\end{${name}}`,
           keywords,
-          { display: true },
+          { label, display: true },
         ),
       ),
       t(
         r`\begin{alignat}{2} ‸ &= & \\ &= & \end{alignat}`,
         r`\begin{alignat}{2} a &= b & c \\ d &= e & f \end{alignat}`,
         "wyrównanie kolumny numerowane",
-        { display: true },
+        { label: "wyrównanie w kolumnach z numerami", display: true },
       ),
       t(
         r`\begin{alignat*}{2} ‸ &= & \\ &= & \end{alignat*}`,
         r`\begin{alignat*}{2} a &= b & c \\ d &= e & f \end{alignat*}`,
         "wyrównanie kolumny",
-        { display: true },
+        { label: "wyrównanie w kolumnach całego wzoru", display: true },
       ),
       ...[
-        ["equation", "równanie numerowane"],
-        ["equation*", "równanie"],
-      ].map(([name, keywords]) =>
+        ["equation", "równanie numerowane", "równanie z numerem"],
+        ["equation*", "równanie", "równanie bez numeru"],
+      ].map(([name, keywords, label]) =>
         t(`\\begin{${name}} ‸ \\end{${name}}`, `\\begin{${name}} a = b \\end{${name}}`, keywords, {
+          label,
           display: true,
         }),
       ),
@@ -1448,8 +1616,21 @@ const LISTS = [
       ].map(([name, sample, words = ""]) =>
         t(`\\${name}{}`, `\\${name}{${sample}}`, `${words} akcent nad pod`.trim()),
       ),
-      ...[`'`, "`", "^", "~", "=", "u", ".", `"`, "c", "r", "H", "v"].map((accent) =>
-        t(`\\text{\\${accent}{}}`, `\\text{\\${accent}{a}}`, "akcent w tekście"),
+      ...[
+        [`'`, "akcent ostry w tekście"],
+        ["`", "akcent opadający w tekście"],
+        ["^", "akcent daszek w tekście"],
+        ["~", "akcent tylda w tekście"],
+        ["=", "akcent kreska w tekście"],
+        ["u", "akcent łuczek w tekście"],
+        [".", "akcent kropka w tekście"],
+        [`"`, "akcent umlaut w tekście"],
+        ["c", "akcent cedylla w tekście"],
+        ["r", "akcent kółko w tekście"],
+        ["H", "akcent podwójny ostry w tekście"],
+        ["v", "akcent haczek w tekście"],
+      ].map(([accent, label]) =>
+        t(`\\text{\\${accent}{}}`, `\\text{\\${accent}{a}}`, "akcent w tekście", { label }),
       ),
       t(r`\text{\textcircled{}}`, r`\text{\textcircled{a}}`, "kółko wokół litery"),
     ],
@@ -1488,8 +1669,15 @@ const LISTS = [
         ["textup", "tekst", "prosty tekst"],
         ["emph", "tekst", "wyróżniony tekst"],
       ].map(([name, sample, keywords]) => t(`\\${name}{}`, `\\${name}{${sample}}`, keywords)),
-      ...["rm", "sf", "tt", "bf", "it", "cal"].map((name) =>
-        t(`{\\${name} ‸}`, `{\\${name} AB}`, "przełącznik kroju"),
+      ...[
+        ["rm", "przełącznik na proste litery"],
+        ["sf", "przełącznik na bezszeryfowe litery"],
+        ["tt", "przełącznik na maszynowe litery"],
+        ["bf", "przełącznik na pogrubienie"],
+        ["it", "przełącznik na kursywę"],
+        ["cal", "przełącznik na kaligraficzne litery"],
+      ].map(([name, label]) =>
+        t(`{\\${name} ‸}`, `{\\${name} AB}`, "przełącznik kroju", { label }),
       ),
     ],
   },
@@ -1510,8 +1698,8 @@ const LISTS = [
       t(r`\text{\rq}`, r`\text{\rq}`, "apostrof"),
       t(r`\text{\aa}`, r`\text{\aa}`, "a z kółkiem"),
       t(r`\text{\AA}`, r`\text{\AA}`, "angstrem"),
-      t(r`\angl{}`, r`a_{\angl{n}}`, "kąt aktuarialny"),
-      t(r`\angln`, r`a_{\angln}`, "kąt aktuarialny"),
+      t(r`\angl{}`, r`a_{\angl{n}}`, "renta kąt aktuarialny"),
+      t(r`\angln`, r`a_{\angln}`, "renta kąt aktuarialny"),
       t(r`\phase{}`, r`\phase{-78^\circ}`, "faza kąt"),
       ...s`\TeX \LaTeX \KaTeX`,
     ],
@@ -1553,20 +1741,20 @@ const LISTS = [
         [r`\!`, "odstęp ujemny", [r`\negthinspace`]],
         [r`\negmedspace`, "odstęp ujemny średni"],
         [r`\negthickspace`, "odstęp ujemny gruby"],
-        [r`\ `, "spacja", [r`\space`]],
+        [r`\ `, "spacja", [r`\space`], "zwykła spacja"],
         [r`~`, "twarda spacja", [r`\nobreakspace`]],
         [r`\enspace`, "odstęp pół em", [r`\enskip`]],
         [r`\quad`, "odstęp em"],
         [r`\qquad`, "odstęp dwa em"],
-      ].map(([insert, keywords, aliases = []]) =>
-        t(insert, `\\square${insert}\\square`, keywords, { aliases }),
+      ].map(([insert, keywords, aliases = [], label = ""]) =>
+        t(insert, `\\square${insert}\\square`, keywords, { aliases, label }),
       ),
       t(r`\hspace{}`, r`\square\hspace{1em}\square`, "odstęp poziomy"),
       t(r`\hspace*{}`, r`\square\hspace*{1em}\square`, "odstęp poziomy"),
-      t(r`\kern{}`, r`\square\kern{1em}\square`, "odstęp"),
-      t(r`\mkern{}`, r`\square\mkern{18mu}\square`, "odstęp"),
-      t(r`\hskip{}`, r`\square\hskip{1em}\square`, "odstęp"),
-      t(r`\mskip{}`, r`\square\mskip{18mu}\square`, "odstęp"),
+      t(r`\kern{}`, r`\square\kern{1em}\square`, "odstęp przesunięcie"),
+      t(r`\mkern{}`, r`\square\mkern{18mu}\square`, "odstęp przesunięcie"),
+      t(r`\hskip{}`, r`\square\hskip{1em}\square`, "odstęp poziomy"),
+      t(r`\mskip{}`, r`\square\mskip{18mu}\square`, "odstęp poziomy"),
       t(r`\phantom{}`, r`a\phantom{bb}c`, "niewidoczne miejsce"),
       t(r`\hphantom{}`, r`a\hphantom{bb}c`, "niewidoczne miejsce poziome"),
       t(r`\vphantom{}`, r`a\vphantom{\frac{1}{2}}`, "niewidoczne miejsce pionowe"),
@@ -1591,11 +1779,16 @@ const LISTS = [
     label: "Kolory, ramki i skreślenia",
     icon: r`\textcolor{#d00}{A}`,
     items: [
-      ...["displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle"].map((name) =>
-        t(`{\\${name} ‸}`, `{\\${name} \\frac{a}{b}}`, "rozmiar styl"),
+      ...[
+        ["displaystyle", "rozmiar jak we wzorze w osobnym wierszu"],
+        ["textstyle", "rozmiar jak we wzorze w zdaniu"],
+        ["scriptstyle", "rozmiar indeksu"],
+        ["scriptscriptstyle", "rozmiar indeksu w indeksie"],
+      ].map(([name, label]) =>
+        t(`{\\${name} ‸}`, `{\\${name} \\frac{a}{b}}`, "rozmiar styl", { label }),
       ),
       t(r`\textcolor{red}{}`, r`\textcolor{red}{x}`, "kolor"),
-      t(r`{\color{blue} ‸}`, r`{\color{blue} x}`, "kolor"),
+      t(r`{\color{blue} ‸}`, r`{\color{blue} x}`, "kolor", { label: "kolor dalszej części wzoru" }),
       t(r`\colorbox{yellow}{\(‸\)}`, r`\colorbox{yellow}{\(x\)}`, "tło kolor zakreślenie"),
       t(r`\fcolorbox{red}{yellow}{\(‸\)}`, r`\fcolorbox{red}{yellow}{\(x\)}`, "ramka kolor"),
       t(r`\fbox{\(‸\)}`, r`\fbox{\(x\)}`, "ramka"),
