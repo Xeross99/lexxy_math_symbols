@@ -17,12 +17,56 @@ import { renderMath } from "lexxy-math";
 
 const r = String.raw;
 
+// The secondary-school level (liceum and technikum, matura basic and extended):
+// "Podstawowe" plus what a pupil meets beyond it. The page's switch at the top
+// (bin/dev) picks it; one preset per language, as a set's label is a string.
+const SECONDARY = {
+  categories: ["basic"],
+  symbols: [
+    r`\ln`,
+    r`\log`,
+    r`!`,
+    r`\binom{}{}`,
+    r`\overline{}`,
+    r`\overrightarrow{}`,
+    r`\widehat{}`,
+    r`\cdots`,
+    r`\circ`,
+    r`\sim`,
+    r`\cong`,
+    r`\mid`,
+    r`\langle`,
+    r`\rangle`,
+    r`\mathbb{N}`,
+    r`\mathbb{Z}`,
+    r`\mathbb{Q}`,
+    r`\setminus`,
+    r`\subseteq`,
+    r`\neg`,
+    r`\wedge`,
+    r`\vee`,
+    r`\forall`,
+    r`\exists`,
+    r`\Leftarrow`,
+    r`\delta`,
+    r`\varepsilon`,
+    r`\varphi`,
+    r`\theta`,
+    r`\lambda`,
+    r`\mu`,
+    r`\sigma`,
+    r`\omega`,
+  ],
+};
+
 // `mathSymbols: null` in the default preset lets an editor's `math-symbols`
 // attribute give a set (Lexxy reads only the default preset's keys from
 // attributes). The other presets are the symbol sets' tests' (?preset=).
 configure({
   global: { extensions: [MathSymbolsExtension] },
   default: { math: true, mathSymbols: null },
+  liceum: { mathSymbols: { ...SECONDARY, label: "Liceum i technikum" } },
+  liceum_en: { mathSymbols: { ...SECONDARY, label: "Secondary school" } },
   uczen: {
     mathSymbols: {
       categories: ["structures", "relations"],

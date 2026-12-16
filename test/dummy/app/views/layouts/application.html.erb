@@ -8,8 +8,26 @@
     <%= csrf_meta_tags %>
     <%= stylesheet_link_tag "lexxy", "lexxy_math_symbols/palette" %>
     <%= javascript_importmap_tags %>
+    <%# Hand-written (no Tailwind, no CDN): the tests run offline, and a CSS reset would restyle Lexxy and the palette. %>
+    <style>
+      html { background: #f1f5f9; }
+      body { margin: 0; min-height: 100vh; font-family: ui-sans-serif, system-ui, sans-serif; color: #0f172a; }
+      .dev-hero { background: #1e293b; padding-bottom: 8rem; }
+      .dev-wrap { max-width: 80rem; margin: 0 auto; padding: 0 1rem; }
+      @media (min-width: 640px) { .dev-wrap { padding: 0 1.5rem; } }
+      @media (min-width: 1024px) { .dev-wrap { padding: 0 2rem; } }
+      .dev-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;
+        min-height: 4rem; padding: 0.75rem 0; border-bottom: 1px solid rgb(255 255 255 / 0.1); }
+      .dev-brand { display: flex; align-items: center; gap: 0.625rem; color: #fff; font-weight: 600; font-size: 0.875rem; }
+      .dev-mark { display: block; width: 2rem; height: 2rem; flex: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3)); }
+      .dev-header h1 { margin: 0; padding: 2.5rem 0; font-size: 1.875rem; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
+      .dev-main { margin-top: -8rem; padding-bottom: 3rem; }
+      .dev-card { border-radius: 0.5rem; background: #fff; padding: 1.5rem 1.25rem;
+        box-shadow: 0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1); }
+      @media (min-width: 640px) { .dev-card { padding: 1.5rem; } }
+    </style>
   </head>
-  <body style="margin: 0; padding: 24px; font-family: ui-sans-serif, system-ui, sans-serif;">
+  <body>
     <%= yield %>
   </body>
 <% end %>
