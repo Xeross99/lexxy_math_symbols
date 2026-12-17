@@ -226,6 +226,35 @@ lexxy-math-symbols {
   display: none;
 }
 
+/* Said its piece (the first symbol went in, palette.js): unseen, its room
+   kept while the panel stays open, so the grid never moves under the
+   pointer. */
+.lexxy-math-symbols__help[data-spent] {
+  visibility: hidden;
+}
+
+/* Under an inline formula's preview, which draws fractions larger than the
+   text will (palette.js, noteLarger): as quiet as the help line, in the flow
+   between the preview and the palette, so it never covers the grid. */
+.lexxy-math-symbols__larger {
+  color: var(--lexxy-color-ink-medium);
+  font-size: 0.8em;
+  line-height: 1.35;
+  margin: 0.5ch 0 0;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.lexxy-math-symbols__larger[hidden] {
+  display: none;
+}
+
+/* Nothing to say yet: its room kept (visibility, not display), so the grid
+   never moves under the pointer when it appears. */
+.lexxy-math-symbols__larger:not([data-shown]) {
+  visibility: hidden;
+}
+
 /* ink-light, not ink-lighter: the border is the only thing that shows where
    the field is, so it needs 3:1 against the canvas (WCAG 1.4.11). */
 .lexxy-math-symbols__search {
@@ -310,6 +339,17 @@ lexxy-math-symbols {
   text-wrap: balance;
 }
 
+/* Naming a hovered or focused tab for the while (palette.js, #peek): the
+   height it had is kept (an inline block-size) and the name stays on one
+   line, cut with an ellipsis, so the grid under it never moves. */
+.lexxy-math-symbols__heading[data-peek] {
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-wrap: nowrap;
+}
+
 /* Plain row flow: what you see is the DOM order is the Tab order. The
    height is a whole number of standard rows, so a grid of plain symbols ends
    on a row boundary. Taller rows (matrices, display-style fractions) do not
@@ -375,6 +415,14 @@ lexxy-math-symbols {
 .lexxy-math-symbols__tab[aria-selected="true"],
 .lexxy-math-symbols__item:active:not([aria-disabled="true"]) {
   background-color: var(--lexxy-color-selected);
+}
+
+/* The tab shown: underlined as well, so it is told from a hovered one
+   (whose name the heading shows meanwhile, palette.js). An inset shadow:
+   no transform, no layer of its own, nothing outside the tab for the
+   scrolling bar to cut. */
+.lexxy-math-symbols__tab[aria-selected="true"] {
+  box-shadow: inset 0 -2px 0 var(--lexxy-color-accent-dark);
 }
 
 /* Inside the button (negative offset by the ring's own size), so the grid's
@@ -447,10 +495,15 @@ lexxy-math-symbols {
 
 /* A formula in the text: lexxy-math's hover background takes the formula's
    whole height, not only the font's (a fraction stood out of it, as if cut).
-   Inline-block keeps the text's baseline: it is the formula's. Border-box:
-   lexxy-math pads it (0 0.25ch), and the padding stays within the 100%. */
+   An atomic inline box keeps the text's baseline: it is the formula's.
+   Inline-flex, not inline-block: next to an inline-block at a paragraph's
+   start or end Chrome lost the caret (End left no selection, the arrows
+   never got past the formula, typing went to the paragraph's start); with
+   inline-flex the keys work as with display: inline (palette_test.rb).
+   Border-box: lexxy-math pads it (0 0.25ch), and the padding stays within
+   the 100%. */
 .lexxy-math-inline {
-  display: inline-block;
+  display: inline-flex;
   box-sizing: border-box;
   max-inline-size: 100%;
 }
@@ -509,8 +562,11 @@ lexxy-math-symbols {
 }
 
 /* Frames in frames: an outer place's frame (a numerator round a root) only
-   while the caret is in it, and then without the frames inside it. */
+   while the caret is in it, and then without the frames inside it. A script's
+   bare piece (the 2 of x^2, palette.js data-bare) also only while the caret
+   is in it: a frame at every power is clutter. The press zone stays. */
 .lexxy-math-symbols__field[data-outer]:not(.lexxy-math-symbols--current),
+.lexxy-math-symbols__field[data-bare]:not(.lexxy-math-symbols--current),
 .lexxy-math-symbols__field.lexxy-math-symbols--inner {
   border-color: transparent;
 }
