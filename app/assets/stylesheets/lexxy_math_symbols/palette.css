@@ -417,14 +417,6 @@ lexxy-math-symbols {
   background-color: var(--lexxy-color-selected);
 }
 
-/* The tab shown: underlined as well, so it is told from a hovered one
-   (whose name the heading shows meanwhile, palette.js). An inset shadow:
-   no transform, no layer of its own, nothing outside the tab for the
-   scrolling bar to cut. */
-.lexxy-math-symbols__tab[aria-selected="true"] {
-  box-shadow: inset 0 -2px 0 var(--lexxy-color-accent-dark);
-}
-
 /* Inside the button (negative offset by the ring's own size), so the grid's
    overflow never clips it at the edges. */
 .lexxy-math-symbols__tab:focus-visible,
