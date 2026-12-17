@@ -24,6 +24,7 @@ export default {
     doneTitle: "Zapisz wzór i zamknij (Esc)",
     undo: "Cofnij",
     undoTitle: "Cofnij ostatnią zmianę",
+    previewLarger: "W tekście wzór będzie mniejszy, jak litery obok.",
     help: "Kliknij symbol albo pisz: tekst trafia do niebieskiego miejsca; kliknij kwadracik, by w nim pisać. Backspace usuwa po kawałku. „Gotowe” zapisuje wzór.",
     showCode: "Pokaż kod",
     showCodeTitle: "Dla znających LaTeX: pokaż zapis wzoru jako kod",

@@ -46,9 +46,9 @@ class SymbolSetsTest < ApplicationSystemTestCase
     choose_tab "Dla ucznia"
     assert_selector ".lexxy-math-symbols__heading", text: "Dla ucznia"
     # \le is \leq's alias and \frac names \frac{}{}, both in the set's
-    # categories; \left( \right) is written without its ‸; \dfrac{}{} is
+    # categories; \left( \right) is written without its ‸; \tfrac{}{} is
     # shown although the catalog keeps it for the search.
-    assert_equal [ '\pi', '\left( ‸ \right)', '\dfrac{}{}' ], shown_inserts
+    assert_equal [ '\pi', '\left( ‸ \right)', '\tfrac{}{}' ], shown_inserts
     choose '\pi'
     close_panel
 

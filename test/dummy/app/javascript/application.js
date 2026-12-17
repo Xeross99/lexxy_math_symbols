@@ -70,7 +70,7 @@ configure({
   uczen: {
     mathSymbols: {
       categories: ["structures", "relations"],
-      symbols: [r`\pi`, r`\le`, r`\left( \right)`, r`\frac`, r`\dfrac{}{}`],
+      symbols: [r`\pi`, r`\le`, r`\left( \right)`, r`\frac`, r`\tfrac{}{}`],
       label: "Dla ucznia",
     },
   },

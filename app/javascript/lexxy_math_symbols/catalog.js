@@ -1107,6 +1107,9 @@ const LISTS = [
     items: [
       ...s`+ - \pm \times \cdot \div = \neq,\ne \approx < > \leq,\le \geq,\ge`,
       t(r`\frac{}{}`, r`\frac{a}{b}`, "ułamek dzielenie"),
+      // Beside the plain fraction, so the choice is seen where it is made
+      // (its tile: see the comment in "structures").
+      t(r`\dfrac{}{}`, r`x\dfrac ab`, "duży ułamek"),
       t(r`^{}`, r`x^{2}`, "potęga wykładnik do kwadratu"),
       t(r`_{}`, r`x_{n}`, "indeks dolny ciąg"),
       t(r`\sqrt{}`, r`\sqrt{x}`, "pierwiastek kwadratowy"),
@@ -1131,7 +1134,7 @@ const LISTS = [
         label: "nawias klamrowy",
       }),
       t(
-        r`\begin{cases} ‸ & \\ & \end{cases}`,
+        r`\begin{cases} ‸ \\ \end{cases}`,
         r`\begin{cases} x+y=1 \\ x-y=3 \end{cases}`,
         "układ równań klamra",
         { label: "układ równań" },
@@ -1145,10 +1148,17 @@ const LISTS = [
     label: "Ułamki, potęgi, pierwiastki",
     icon: r`\frac{a}{b}`,
     items: [
+      // The palette draws a fraction at full size (evenSize in palette.js), so
+      // \frac and \dfrac would look the same. \frac's tile stays a plain a/b
+      // at full size: drawn small (\tfrac) its letters were 70% of the other
+      // tiles' (a 5.3px x-height against 7.6px, a digit under 8px), on the
+      // most used tile. \dfrac's shows it beside a letter, a fraction as tall
+      // as two lines of text, which is what it does in a sentence. Not
+      // `x\dfrac{a}{b}`: over 12 characters the tile would be a wide one.
       t(r`\frac{}{}`, r`\frac{a}{b}`, "ułamek"),
-      // \dfrac, \tfrac, \dbinom and \tbinom look like \frac and \binom in the
-      // palette (it shows every fraction at full size): search only.
-      t(r`\dfrac{}{}`, r`\dfrac{a}{b}`, "duży ułamek", { searchOnly: true }),
+      t(r`\dfrac{}{}`, r`x\dfrac ab`, "duży ułamek"),
+      // \tfrac, \dbinom and \tbinom: search only (the binomials are rare,
+      // \tfrac is \frac as a sentence draws it).
       t(r`\tfrac{}{}`, r`\tfrac{a}{b}`, "mały ułamek", { searchOnly: true }),
       t(r`\cfrac{}{}`, r`\cfrac{1}{1+\cfrac{1}{x}}`, "łańcuchowy ułamek"),
       t(r`{‸ \over }`, r`{a \over b}`, "zapis tex ułamek", { label: "zapis TeX ułamka" }),
@@ -1309,14 +1319,21 @@ const LISTS = [
     icon: r`\begin{smallmatrix}a&b\\c&d\end{smallmatrix}`,
     items: [
       // The system of equations first: school's most used, worth the gap it
-      // leaves in the first row. Then by width, as the grid fills row by row:
-      // the three-column tiles, then the two-column ones, then the diagram
-      // (the least used).
+      // leaves in the first row; the piecewise function (the same brace with
+      // a column for the conditions) next to it. Then by width, as the grid
+      // fills row by row: the three-column tiles, then the two-column ones,
+      // then the diagram (the least used).
+      t(
+        r`\begin{cases} ‸ \\ \end{cases}`,
+        r`\begin{cases} x+y=1 \\ x-y=3 \end{cases}`,
+        "układ równań klamra",
+        { label: "układ równań" },
+      ),
       t(
         r`\begin{cases} ‸ & \\ & \end{cases}`,
-        r`\begin{cases} x+y=1 \\ x-y=3 \end{cases}`,
-        "układ równań klamra przypadki funkcja",
-        { label: "układ równań" },
+        r`\begin{cases} x^2 & x \ge 0 \\ -x & x<0 \end{cases}`,
+        "funkcja klamrowa przypadki warunki przedziałami klamra",
+        { label: "funkcja klamrowa" },
       ),
       // "macierz" finds \bmatrix first (the fewest keywords): Polish
       // textbooks write matrices in square brackets.
@@ -1350,8 +1367,8 @@ const LISTS = [
       t(
         r`\begin{dcases} ‸ & \\ & \end{dcases}`,
         r`\begin{dcases} \frac{1}{x} & x>0 \\ 0 & x \le 0 \end{dcases}`,
-        "przypadki duże układ",
-        { label: "duży układ równań" },
+        "duża funkcja klamrowa przypadki warunki",
+        { label: "duża funkcja klamrowa" },
       ),
       t(
         r`\begin{rcases} ‸ & \\ & \end{rcases}`,
