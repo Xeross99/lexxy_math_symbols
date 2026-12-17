@@ -8,13 +8,16 @@
 <h1 align="center">Lexxy Math Symbols</h1>
 
 A symbol palette for math formulas in the [Lexxy](https://github.com/basecamp/lexxy) editor.
-Click a symbol and it goes into the formula. No need to know LaTeX.
+Click a symbol and it goes into the formula. You write in the formula as you see it, with no need to
+know LaTeX.
 
-It builds on [lexxy-math](https://github.com/CharlieLeee/lexxy-math). The saved HTML does not change.
+It is an add-on to [lexxy-math](https://github.com/CharlieLeee/lexxy-math). lexxy-math puts formulas
+into the text and saves them. This gem adds the palette and the editing in the formula panel, so saved
+content stays exactly as lexxy-math writes it.
 
 **[Try it in your browser →](https://xeross99.github.io/lexxy_math_symbols/)**
 
-<img src="docs/palette.png" width="100%" alt="The formula panel: the quadratic formula being written, an empty box marking the missing denominator, and the symbol palette below">
+<img src="docs/palette.png" width="100%" alt="The formula panel: the quadratic formula being written, its empty denominator marked by a blue box, and the symbol palette below">
 
 ## Writing a formula
 
@@ -25,21 +28,22 @@ language the page is in.
    zdaniu” or **Insert a formula on its own line** / „Wstaw wzór w osobnym wierszu”. Or click an empty
    formula ("Click to write a formula" / „Kliknij, aby wpisać wzór”).
 2. Click a symbol below the formula. A fraction, a root or a power comes with light **boxes**: the
-   places still to fill in.
-3. Type on the keyboard. What you type goes into the **blue** place. Click a box to write in it, or
-   click **Next blank** / „Następne miejsce →”.
+   places still to fill in. A filled place gets a light frame.
+3. Type on the keyboard. A blinking line shows where the next character goes, and the place you are
+   writing in is **blue**. Click a box or a frame to write there (a click beside them goes to the
+   nearest place), or click **Next blank** / „Następne miejsce →”.
 4. **Backspace** deletes one symbol at a time. At the start of a place it moves to the place before it
    (from the denominator to the numerator). A fraction or a root disappears once all its places are
-   empty.
+   empty. Whatever you type or delete, the formula never breaks.
 5. Can't find a symbol? Search for it in your own words: "pierwiastek", "ułamek", "mniejsze lub
-   równe", "square root". Or browse the tabs.
+   równe", "square root". Or browse the tabs: point at a tab (or reach it with Tab) to see its name.
 6. Click **Done** / „Gotowe” (or anywhere outside the panel) to save the formula. **Undo** /
    „Cofnij” takes back the last change.
 
 A formula left empty disappears when you close it. To remove a finished one, put the cursor right after
 it in the text and press Backspace.
 
-Two fractions sit side by side in the first tab. The plain **fraction** / „ułamek” shrinks to the
+Two fractions sit side by side in the **Basics** / „Podstawowe” tab. The plain **fraction** / „ułamek” shrinks to the
 size of the letters in a formula within the text, so it does not stretch the line. The **large
 fraction** / „duży ułamek” (`\dfrac`) keeps its full size there: use it when a fraction in a sentence
 must stay easy to read, as in exam sheets. In a formula on its own line the two look the same. The
@@ -60,14 +64,19 @@ character at a time.
 
 ## What you get
 
-- **972 symbols in 18 tabs.** Everything KaTeX can draw. The first tab has what school uses most.
+- **972 symbols in 18 tabs.** Everything KaTeX can draw. The **Basics** tab has what school uses most.
+  Every symbol has a plain name in Polish and English (its tooltip).
+- **Editing without LaTeX.** The code is hidden by default: you write in the formula itself, with boxes
+  for empty places, frames round filled ones and a blinking cursor. Backspace and Delete remove whole
+  pieces, so nothing typed can break the formula. **Show code** brings the LaTeX back, and the palette
+  remembers the choice.
 - **Search** in Polish or English (the editor's language), or by LaTeX command: "pierwiastek",
   "square root", `\sqrt`.
 - **Templates with blanks.** A fraction, a root, a matrix. Click **Next blank** (or press Ctrl+]) to jump
-  to the next empty place.
+  to the next empty place. Nested fractions stay large in the panel's preview, easy to click.
 - **Selected text goes inside.** Select `x+1`, click the root, get `\sqrt{x+1}`.
 - **Done** and **Undo** buttons.
-- **Recently used** symbols in the first tab.
+- **Recently used** symbols, in the first tab.
 - **Two toolbar buttons:** a formula in the text, a formula on its own line.
 - Works on a **phone**, with the **keyboard** only, and with **screen readers**.
 
@@ -132,6 +141,7 @@ configure({
     mathSymbols: {
       categories: ["basic", "structures"], // whole tabs
       symbols: ["\\le", "\\pi"], // single symbols, in one extra tab
+      label: "For pupils", // that extra tab's name
       search: true, // false: no search box
       recent: true, // false: no "Recently used" tab
     },
@@ -143,7 +153,19 @@ configure({
 <%= form.rich_textarea :body, preset: "student" %>
 ```
 
-Editors without the preset still show everything.
+Editors without the preset still show everything. A set is also stored per preset for "Recently used":
+each set has its own list.
+
+To give one editor a set without a preset, put it in the `math-symbols` attribute as JSON. Lexxy reads
+an attribute only for keys of its `default` preset, so add `mathSymbols: null` there:
+
+```js
+configure({ default: { math: true, mathSymbols: null } });
+```
+
+```erb
+<%= form.rich_textarea :body, "math-symbols": { categories: ["greek"], recent: false }.to_json %>
+```
 
 | Key | Tab |
 |---|---|
@@ -199,8 +221,9 @@ All the keys are in [`locales/en.js`](app/javascript/lexxy_math_symbols/locales/
 
 | Keys | What it does |
 |---|---|
-| Tab | Formula box → search → tabs → symbols |
-| Arrows | Move between tabs and symbols |
+| Tab | Formula → **Undo**, **Next blank**, **Show code**, **Done** → search → tabs → symbols |
+| Arrows | In the formula: move piece by piece. In the palette: move between tabs and symbols |
+| Home / End | Start / end of the formula |
 | Enter | Insert the symbol (in search: the first result) |
 | Backspace / Delete | With the code hidden: remove one symbol; at the edge of a place, move to the place before / after it; a fraction or root whose places are all empty goes as a whole. After **Show code**: an ordinary Backspace / Delete in the LaTeX code |
 | Ctrl+] / Ctrl+Shift+] | Next / previous blank |
@@ -211,10 +234,20 @@ All the keys are in [`locales/en.js`](app/javascript/lexxy_math_symbols/locales/
 ## Development
 
 ```sh
-bin/test             # tests
+bin/dev              # try it by hand: http://localhost:3001
+bin/test             # tests (headless Chrome)
 yarn check-catalog   # does the catalog cover KaTeX?
 bin/check-package    # does the gem have all its files?
+bin/build-demo       # the GitHub Pages demo, into _site
 ```
+
+`bin/dev` runs the test app with a text full of formulas. Dropdowns at the top switch the symbol set
+(all, or secondary school) and the language, and the saved HTML is shown beside the editor.
+
+The tests run Chrome's stable release: on the first run Selenium downloads Chrome for Testing into
+`~/.cache/selenium`. Some of them measure the preview with KaTeX's own stylesheet and fonts, so run
+`yarn install` first. `frames_catalog_test.rb` checks that every frame stands evenly, for every template
+of the catalog.
 
 ## License
 

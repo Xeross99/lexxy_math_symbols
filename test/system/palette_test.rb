@@ -531,7 +531,7 @@ class PaletteTest < ApplicationSystemTestCase
     assert_equal palette.find(".lexxy-math-symbols__tab[aria-label='Strzałki']")["id"], grid["aria-labelledby"]
   end
 
-  test "a tab hovered or focused names itself in the heading for the while; the shown tab is underlined" do
+  test "a tab hovered or focused names itself in the heading for the while; the shown tab is told by its colour alone" do
     open_editor
     insert_inline_formula
     heading = ".lexxy-math-symbols__heading"
@@ -539,8 +539,10 @@ class PaletteTest < ApplicationSystemTestCase
     selected = -> { palette.all(".lexxy-math-symbols__tab[aria-selected='true']").map { |each| each["aria-label"] } }
     stops = -> { palette.all(".lexxy-math-symbols__tab[tabindex='0']").map { |each| each["aria-label"] } }
     assert_selector heading, exact_text: "Podstawowe"
-    assert_match(/inset/, evaluate_script("getComputedStyle(arguments[0]).boxShadow", tab.("Podstawowe")))
-    assert_equal "none", evaluate_script("getComputedStyle(arguments[0]).boxShadow", tab.("Strzałki"))
+    # No underline: the shown tab has the selected colour, not a bar.
+    assert_equal "none", evaluate_script("getComputedStyle(arguments[0]).boxShadow", tab.("Podstawowe"))
+    assert_not_equal evaluate_script("getComputedStyle(arguments[0]).backgroundColor", tab.("Strzałki")),
+      evaluate_script("getComputedStyle(arguments[0]).backgroundColor", tab.("Podstawowe"))
     assert_equal "none", evaluate_script("getComputedStyle(arguments[0]).transform", tab.("Podstawowe"))
 
     tab.("Litery greckie").hover
