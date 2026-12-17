@@ -31,6 +31,16 @@ module StaleNodeIsStale
 end
 Selenium::WebDriver::Remote::Bridge.prepend(StaleNodeIsStale)
 
+# Chrome's stable release, not whatever Chrome-like browser is on the PATH:
+# without Google Chrome installed, Selenium Manager took Homebrew's Chromium
+# 147 dev build, whose renderer hangs as a formula goes in ("Timed out
+# receiving message from renderer"), the gem's code or not. Where the
+# installed Chrome is not the stable one, Selenium Manager downloads Chrome
+# for Testing into ~/.cache/selenium. An environment variable, read by
+# Selenium Manager itself: Rails resolves the browser (driven_by's preload)
+# before the options block below runs, so `browser_version` there comes late.
+ENV["SE_BROWSER_VERSION"] ||= "stable"
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   CHROME_OPTIONS = ->(option) do
     option.add_argument("--disable-search-engine-choice-screen")

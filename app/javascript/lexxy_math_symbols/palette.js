@@ -57,13 +57,24 @@ export function insertLatex(input, insert) {
     caret += 1;
   }
   if (slot < 0) caret = text.length;
+  // Right after `^` or `_`, before the script's one piece (`b^|2`): put
+  // there alone, the text would take the script's place and push the piece
+  // onto the line (`b^32` is b³·2). It goes in braces with the piece
+  // (`b^{3|2}`), so the power stays a power.
+  let replaced = end;
+  const piece = start === end ? barePieceAt(value, start) : null;
+  if (piece !== null) {
+    text = `{${text}${value.slice(start, piece)}}`;
+    caret += 1;
+    replaced = piece;
+  }
 
   // insertText goes through the browser's own editing, so Cmd/Ctrl+Z and
   // Shift+Cmd+Z (or Ctrl+Y) undo and redo an insertion as they do typing,
   // and it fires the input event that redraws lexxy-math's preview.
   // setRangeText, which leaves no undo step, only where insertText fails.
   input.focus();
-  input.setSelectionRange(start, end);
+  input.setSelectionRange(start, replaced);
   // Safari may answer true and change nothing (inside a beforeinput): the
   // text is checked, not the answer.
   const before = input.value;
@@ -71,7 +82,7 @@ export function insertLatex(input, insert) {
     !editing(input, () => document.execCommand("insertText", false, text)) ||
     input.value === before
   ) {
-    input.setRangeText(text, start, end, "end");
+    input.setRangeText(text, start, replaced, "end");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
   input.setSelectionRange(start + caret, start + caret);
@@ -134,10 +145,16 @@ const MARK_COLOR = /#0a0[bcd][0-9a-f]{2}/i;
 // is placed absolutely with no top, and in KaTeX's stacked layers (a cell, a
 // numerator, a script) the bar slid down by half a line. Not a width and a
 // kern back: without KaTeX's stylesheet the rule has no border, the kern
-// stays. In mu (18mu = 1em), which a script scales down as it does its
-// letters (a rule's em stays the text's): -0.2em to 0.65em, as a taller box
-// grows CSS's line in plain text by a pixel.
-const CARET_MARK = String.raw`\smash{\textcolor{${CARET_COLOR}00}{\rule[-3.6mu]{0mu}{15.3mu}}}`;
+// stays. In mu (18mu = 1em), which a script scales down with its letters
+// (KaTeX keeps a rule's em and ex the text's in a script): -0.2em to 0.65em,
+// as a taller box grows CSS's line in plain text by a pixel. A script's mu
+// is 1.171/18 of its em (its quad), so there the bar would be 82% of the
+// text's, as tall as the letters beside the power: in a script (smallAt) it
+// is 0.7/0.82 as long, 70% of the text's, as the script's letters are.
+const caretMark = (small) =>
+  small
+    ? String.raw`\smash{\textcolor{${CARET_COLOR}00}{\rule[-3.07mu]{0mu}{13.06mu}}}`
+    : String.raw`\smash{\textcolor{${CARET_COLOR}00}{\rule[-3.6mu]{0mu}{15.3mu}}}`;
 const hex = (at) => at.toString(16).padStart(2, "0");
 const slotMark = (at) => String.raw`\textcolor{${SLOT_COLOR}${hex(at)}}{\square}`;
 
@@ -154,11 +171,15 @@ function shownSlotsOf(value) {
 // - every {…} argument, but an environment's name and arguments, and a
 //   group with one \over (or its kin) in it, whose sides are places instead
 //   (`{1 \over 2a}`; so is a whole formula with one \over);
-// - every cell of an environment (between \begin{…}, &, \\ and \end{…}).
-// Each is { start, end, from, to, side }: start to end is what its frame goes
-// round (a cell's or a side's without the white space round it), from to to
-// the whole place (the caret anywhere there is in it); `side` marks a
-// fraction's numerator or denominator (its press area is the line's width).
+// - every cell of an environment (between \begin{…}, &, \\ and \end{…});
+// - a script's one piece without braces (the 2 of `b^2`, the \alpha of
+//   `x_\alpha`): `bare`, the caret is in it only before the piece (`b^|2`;
+//   after it, `b^2|`, it is on the line again), and a press puts it there.
+// Each is { start, end, from, to, side, bare }: start to end is what its
+// frame goes round (a cell's or a side's without the white space round it),
+// from to to the whole place (the caret anywhere there is in it); `side`
+// marks a fraction's numerator or denominator (its press area is the line's
+// width).
 const INFIX_AT = new RegExp(`^(?:${INFIX})`);
 // \begin{…} with its arguments (a column spec, a number of columns, the
 // alignment of matrix*).
@@ -167,6 +188,7 @@ const BEGIN_AT =
 const END_AT = /^\\end\s*\{[a-zA-Z*]+\}/;
 const ROW_AT = /^\\\\(?:\s*\[[^\]]*\])?/;
 const RULES = /^(?:\s*\\h(?:dash)?line(?![a-zA-Z]))+/;
+const BARE_SCRIPT = /^\s*(\\[a-zA-Z]+|[^\s{}\\&^_'$%#~[\]])/u;
 export function filledPlacesOf(value) {
   const fields = [];
   const blank = new RegExp(`^${BLANK}$`);
@@ -215,6 +237,14 @@ export function filledPlacesOf(value) {
       } else at++;
       continue;
     }
+    if (char === "^" || char === "_") {
+      const piece = BARE_SCRIPT.exec(value.slice(at + 1));
+      if (piece && (piece[1][0] !== "\\" || bareCommand(piece[1]))) {
+        const start = at + 1 + piece[0].length - piece[1].length;
+        const end = start + piece[1].length;
+        fields.push({ start, end, from: start, to: start, side: false, bare: true });
+      }
+    }
     if (char === "&" && group.kind === "env") {
       push(group.start, at, { trim: true });
       group.start = at + 1;
@@ -247,8 +277,20 @@ const bareCommand = (text) => {
 };
 const SCRIPT = /^[\^_']$/;
 
+// The end of a script's one piece without braces (the 2 of `b^2`, the
+// \alpha of `x_\alpha`) when `at` is right after its `^` or `_`, else null:
+// what is put there must go in braces with the piece (see insertLatex).
+// A command that takes arguments (`b^\frac12`) is no such piece.
+export function barePieceAt(value, at) {
+  const before = tokensOf(value).find((token) => token.end === at);
+  if (!before || !/^[\^_]$/.test(before.text)) return null;
+  const piece = BARE_SCRIPT.exec(value.slice(at));
+  if (!piece || (piece[1][0] === "\\" && !bareCommand(piece[1]))) return null;
+  return at + piece[0].length;
+}
+
 // Where the preview shows the caret, with the code hidden: { edits } that put
-// the bar (CARET_MARK) at a stop of the caret (see stopsOf), or null where it
+// the bar (caretMark) at a stop of the caret (see stopsOf), or null where it
 // shows none: a selection, an empty place (its square, `--current`, is the
 // caret), a stop where the bar would change what the formula means (after
 // `^`, `_` or a command that takes an argument, unless what follows can be
@@ -282,7 +324,7 @@ export function caretOf(value, from, to) {
     return {
       edits: [
         { at: before.start, text: "{", rank: 3 },
-        { at: from, text: `${CARET_MARK}}`, rank: -1 },
+        { at: from, text: `${caretMark(smallAt(value, from))}}`, rank: -1 },
       ],
     };
   }
@@ -290,13 +332,13 @@ export function caretOf(value, from, to) {
     if (!plain(after) || (after.kind === "command" && !free(next))) return null;
     return {
       edits: [
-        { at: from, text: `{${CARET_MARK}`, rank: 3 },
+        { at: from, text: `{${caretMark(smallAt(value, from))}`, rank: 3 },
         { at: after.end, text: "}", rank: -1 },
       ],
     };
   }
   if (!free(prev)) return null;
-  return { edits: [{ at: from, text: CARET_MARK, rank: null }] };
+  return { edits: [{ at: from, text: caretMark(smallAt(value, from)), rank: null }] };
 }
 
 // The preview's LaTeX, drawn larger than the formula in the text: a \frac or
@@ -325,13 +367,26 @@ const X_ARROW = /^x[a-zA-Z]*(?:arrow|harpoons?|mapsto|tofrom|equal)$/;
 const LARGE = { frac: "dfrac", binom: "dbinom" };
 
 export function previewStyle(latex) {
+  return styled(latex).out;
+}
+
+// Whether what is put at `at` of a formula is drawn at a script's size, as
+// previewStyle draws it (the 2 of `x^{2}` and `x^2`, a \tfrac's parts).
+export function smallAt(latex, at) {
+  return styled(latex, at).small;
+}
+
+function styled(latex, stop = -1) {
   // A group: whether it is small, what closes it, and whether the atoms that
   // come next in it (the arguments of a command, a script) are small.
   const groups = [{ small: false, close: null, next: [] }];
   let out = "";
+  let small = false; // at `stop`
+  const smallHere = (group) => group.small || group.next[0] === true;
   let bracket = false; // after \sqrt or an x-arrow: a `[` is a small index
   for (let at = 0; at < latex.length; at++) {
     const group = groups.at(-1);
+    if (at === stop) small = smallHere(group);
     const char = latex[at];
     // Whether the atom starting here is small (it takes one queued place).
     const atom = () => group.small || (group.next.length ? group.next.shift() : false);
@@ -347,7 +402,9 @@ export function previewStyle(latex) {
     }
     bracket = false;
     if (char === "\\") {
-      const name = /^\\(?:[a-zA-Z]+|[^])/.exec(latex.slice(at))[0].slice(1);
+      // A backslash at the very end (`\frac` being typed, the code shown) has
+      // no name: it stays as it is.
+      const name = /^\\(?:[a-zA-Z]+|[^])?/.exec(latex.slice(at))[0].slice(1);
       at += name.length;
       if (name === "end" && group.close === "env") {
         const env = SMALL_ENVIRONMENT.exec(latex.slice(at + 1));
@@ -387,7 +444,8 @@ export function previewStyle(latex) {
     else if (char === "^" || char === "_") group.next.unshift(true);
     else atom();
   }
-  return out;
+  if (stop >= latex.length) small = smallHere(groups.at(-1));
+  return { out, small };
 }
 
 // `options.caret`: { from, to } of the input's selection, to show the caret
@@ -438,7 +496,10 @@ export function previewLatex(value, render = renderMath, options = {}) {
         // Left of a frame's closing brace at the same place (the caret is in
         // the frame, `ada|}`), right of an opening one (`{|ada`).
         for (const edit of place.caret.edits) {
-          const closes = places.some((other) => other.wraps && other.end === edit.at);
+          // Not a bare script's (`b^2|` is after the script).
+          const closes = places.some(
+            (other) => other.wraps && !other.bare && other.end === edit.at,
+          );
           edits.push({
             at: edit.at,
             end: edit.at,
@@ -448,11 +509,14 @@ export function previewLatex(value, render = renderMath, options = {}) {
           });
         }
       } else if (place.wraps) {
-        edits.push({ at: place.end, end: place.end, text: "}", rank: 0, size: 0 });
+        // A script's bare piece is braced with its mark: `^\textcolor…`
+        // would be no script at all.
+        const [open, close] = place.bare ? ["{", "}}"] : ["", "}"];
+        edits.push({ at: place.end, end: place.end, text: close, rank: 0, size: 0 });
         edits.push({
           at: place.start,
           end: place.start,
-          text: String.raw`\textcolor{${place.color}}{`,
+          text: String.raw`${open}\textcolor{${place.color}}{`,
           rank: 1,
           size: place.end - place.start,
         });
@@ -506,6 +570,8 @@ function markPlaces(preview, value) {
       element.classList.add("lexxy-math-symbols__slot");
       element.dataset.slot = at;
     } else {
+      // Which place it draws (the frames' tests measure by it).
+      element.dataset.piece = at;
       pieces.set(at, [...(pieces.get(at) || []), element]);
     }
   }
@@ -579,7 +645,6 @@ function framePlaces(preview, value, pieces) {
     left: bounds.left + preview.clientLeft - preview.scrollLeft,
     top: bounds.top + preview.clientTop - preview.scrollTop,
   };
-  const em = parseFloat(getComputedStyle(preview.querySelector(".katex") || preview).fontSize);
   const lines = [...preview.querySelectorAll(".frac-line")].map((line) => {
     const box = line.getBoundingClientRect();
     return {
@@ -600,12 +665,23 @@ function framePlaces(preview, value, pieces) {
     const inside = nested.flatMap((index) => pieces.get(index) || []);
     const boxes = [...elements, ...inside].flatMap(inkOf);
     if (!boxes.length) continue;
+    // The place's own em: a frame round an exponent's digits is as small as
+    // they are (a full-size least height made it tall on one side only).
+    const em = parseFloat(getComputedStyle(elements[0]).fontSize);
     const box = document.createElement("span");
     box.className = "lexxy-math-symbols__field";
     box.dataset.field = at;
     // A place with places in it (a numerator with a root) shows its frame only
-    // when the caret is in it: frames in frames are clutter.
-    if (inside.length) box.dataset.outer = "";
+    // when the caret is in it: frames in frames are clutter. A bare script's
+    // piece in it (`x^2` in a numerator) shows no frame: that is no clutter.
+    if (nested.some((index) => !fields[index].bare && pieces.get(index)?.length)) {
+      box.dataset.outer = "";
+    }
+    // A script's bare piece (the 2 of `x^2`) too: every power of a long
+    // formula framed would be a grid of boxes. Pressed all the same.
+    if (field.bare) box.dataset.bare = "";
+    // The places inside it, whose ink it frames too (the tests measure by it).
+    if (nested.length) box.dataset.inside = nested.join(" ");
     box.setAttribute("aria-hidden", "true");
     const ink = {
       left: Math.min(...boxes.map((b) => b.left)) - frame.left,
@@ -657,16 +733,18 @@ function framePlaces(preview, value, pieces) {
       ...across.filter((line) => line.top >= ink.bottom).map((line) => line.top - CLEAR),
       Infinity,
     );
-    // As much room above as below (a frame off-centre looks crooked).
+    // Exactly as much room above as below, always: a frame off-centre looks
+    // crooked. Where a line leaves less than ROOM on one side, both sides get
+    // that much, and where it leaves none (a small numerator right over its
+    // line), the frame goes into the ink evenly at the top and the bottom,
+    // never more than a quarter of it.
     const reach = Math.max(ROOM.y, (LEAST.height * em - (ink.bottom - ink.top)) / 2);
-    const room = Math.max(0, Math.min(reach, ink.top - ceiling, floor - ink.bottom));
-    let top = Math.max(ceiling, ink.top - room);
-    let bottom = Math.min(floor, ink.bottom + room);
-    // Cut into the ink on one side (a digit between two lines): the other
-    // side goes as far as it may, so the frame keeps what fits of the ink.
-    if (bottom < ink.bottom) top = Math.max(ceiling, ink.top - reach);
-    if (top > ink.top) bottom = Math.min(floor, ink.bottom + reach);
-    if (bottom < top) top = bottom = (top + bottom) / 2;
+    const room = Math.max(
+      -(ink.bottom - ink.top) / 4,
+      Math.min(reach, ink.top - ceiling, floor - ink.bottom),
+    );
+    const top = ink.top - room;
+    const bottom = ink.bottom + room;
     const fraction = field.side && elements[0].parentElement?.closest(".mfrac");
     box.style.left = `${left}px`;
     box.style.top = `${top}px`;
@@ -834,18 +912,83 @@ function placeUnder(preview, x, y) {
   return near.sort((a, b) => away(a.real) - away(b.real))[0]?.element || null;
 }
 
+// A press in the preview off every place and its zone (see placeUnder):
+// "start" left of the whole formula, "end" right of it; else the place
+// nearest to the press (from its box: a square, a frame over its fraction's
+// line), whose end the caret goes to; "end" where there is none. By the
+// places' boxes as drawn, not by a drawing with marks between the pieces:
+// those would change KaTeX's spacing round + and =.
+function pressedAside(preview, x, y) {
+  // The formula's own width: KaTeX's lines (.katex-base, .base before
+  // KaTeX 0.18), not its box, which is the preview's whole width in a block
+  // formula.
+  const bases = [...preview.querySelectorAll(".katex-html > .katex-base, .katex-html > .base")].map(
+    (base) => base.getBoundingClientRect(),
+  );
+  const box = bases.length && {
+    left: Math.min(...bases.map((base) => base.left)),
+    right: Math.max(...bases.map((base) => base.right)),
+  };
+  if (box && x < box.left) return "start";
+  if (!box || x > box.right) return "end";
+  const away = ({ real }) =>
+    Math.hypot(
+      Math.max(real.left - x, 0, x - real.right),
+      Math.max(real.top - y, 0, y - real.bottom),
+    );
+  const nearest = [
+    ...preview.querySelectorAll(
+      ".lexxy-math-symbols__slot[data-slot], .lexxy-math-symbols__field[data-field]",
+    ),
+  ]
+    .map((element) => ({ element, real: hitZoneOf(element).real }))
+    .sort((a, b) => away(a) - away(b))[0];
+  return nearest?.element || "end";
+}
+
 // A click on a place of the preview: the caret goes into it (an empty place)
 // or to the end of what is in it (a filled one), so what is typed next goes
 // there.
+// A filled place's caret stop for a press: its content's end, a bare
+// script's start (its end is after the script, see filledPlacesOf).
+function filledPlace(value, place) {
+  const field = filledPlacesOf(value)[Number(place?.dataset.field)];
+  return field && (field.bare ? field.start : field.end);
+}
+
 export function placeAt(input, place) {
   const target = place?.dataset.slot
     ? shownSlotsOf(input.value)[Number(place.dataset.slot)]?.at
-    : filledPlacesOf(input.value)[Number(place?.dataset.field)]?.end;
+    : filledPlace(input.value, place);
   if (target === undefined) return false;
   input.focus();
   input.setSelectionRange(target, target);
   input.dispatchEvent(new Event("select", { bubbles: true }));
   return true;
+}
+
+// The note under the preview of an inline formula (code hidden) whose
+// preview draws a fraction larger than the text will (previewStyle): the
+// formula will be smaller there. A quiet line, as the help is: not live (it
+// would be read out at each key), in the flow under the preview, so it never
+// covers the grid. Its mousedown is prevented, as the palette's is: the
+// caret stays in the input. Its room is kept while it says nothing (an inline
+// formula with its code hidden, `data-shown` off: invisible): appearing at
+// the first \frac it would push the grid down under the pointer, and the next
+// click would land on another tile.
+function noteLarger(panel, preview, value, inline) {
+  let note = panel.querySelector(".lexxy-math-symbols__larger");
+  const shown = inline && !!value.trim() && previewStyle(value) !== value;
+  if (!note) {
+    if (!inline) return;
+    note = document.createElement("p");
+    note.className = "lexxy-math-symbols__larger";
+    note.addEventListener("mousedown", (event) => event.preventDefault());
+    preview.after(note);
+  }
+  note.textContent = t("previewLarger", {}, localeOf(panel));
+  note.hidden = !inline;
+  note.toggleAttribute("data-shown", shown);
 }
 
 // Draws lexxy-math's preview again with the places shown, after lexxy-math
@@ -857,6 +1000,7 @@ export function drawPreview(panel) {
   if (!input || !preview) return;
   const options = { displayMode: panel.dataset.mode === "block" };
   const hidden = panel.dataset.code === "hidden";
+  noteLarger(panel, preview, input.value, hidden && !options.displayMode);
   // Nothing written yet: one square, where the typing will go (the code may
   // be hidden, so the preview is all there is to see).
   if (!input.value.trim()) {
@@ -971,6 +1115,12 @@ function guardStructure(input) {
     if (type.startsWith("delete")) {
       event.preventDefault();
       const forward = type.endsWith("Forward");
+      // Backspace right after the `^` of `b^2`: out of the power, before its
+      // `^`, as in `b^{|2}`; removing the `^` would put the 2 on the line.
+      if (!forward && from === to && barePieceAt(value, from) !== null) {
+        moveTo(snap(value, from - 1, true));
+        return;
+      }
       const result = removal(value, from, to, forward);
       if (result?.cut) {
         const [start, end] = result.cut;
@@ -1014,7 +1164,10 @@ function guardStructure(input) {
       const pairs = pasted && balanced(data, 0, data.length);
       const text = pairs ? data : typed(data);
       const plain = text === data && !/^[a-zA-Z]/.test(data);
-      if (plain && stopsOf(value).includes(from)) return; // as typed
+      // As typed, but before a script's bare piece (`b^|2`), which goes in
+      // braces with it (insertLatex).
+      const piece = from === to && barePieceAt(value, from) !== null;
+      if (plain && !piece && stopsOf(value).includes(from)) return;
       event.preventDefault();
       if (from === to) moveTo(snap(value, from));
       insertLatex(input, text);
@@ -1331,6 +1484,11 @@ export class MathSymbolsPalette extends HTMLElement {
   // What it shows: the Lexxy editor's symbol set (see sets.js), read again
   // at each reset; the whole catalog where there is none.
   #set = FULL_SET;
+  // The heading's own content while it shows a hovered or focused tab's
+  // name (#peek), else null.
+  #peeked = null;
+  // The tab under the pointer, while it is over the tab bar.
+  #hovered = null;
 
   connectedCallback() {
     if (!this.firstChild) this.#build();
@@ -1375,6 +1533,7 @@ export class MathSymbolsPalette extends HTMLElement {
     this.#search.value = "";
     this.#opened = this.input?.value ?? null;
     this.#help.hidden = !needsHelp(this.#set);
+    this.#help.removeAttribute("data-spent");
     this.show(this.#startKey());
     this.#revealTab();
     this.#update();
@@ -1433,7 +1592,7 @@ export class MathSymbolsPalette extends HTMLElement {
     }
     this.#grid.removeAttribute("aria-label");
     this.#grid.setAttribute("aria-labelledby", this.#tabId(key));
-    this.#heading.textContent = this.#tabLabel(key, this.locale);
+    this.#setHeading(this.#tabLabel(key, this.locale));
     let items;
     if (key === RECENT.key) items = this.#recentItems();
     // Listed by hand: shown even where the catalog keeps them for the search.
@@ -1459,6 +1618,62 @@ export class MathSymbolsPalette extends HTMLElement {
 
   get #heading() {
     return this.querySelector(".lexxy-math-symbols__heading");
+  }
+
+  // What the heading says (a tab's name, the results, why nothing went in):
+  // read out as it changes. It ends a look at another tab's name (#peek).
+  #setHeading(...content) {
+    this.#peeked = null;
+    this.#heading.removeAttribute("data-peek");
+    this.#heading.style.removeProperty("block-size");
+    this.#heading.setAttribute("aria-live", "polite");
+    this.#heading.replaceChildren(...content);
+  }
+
+  // A tab hovered or focused: its name in the heading for the while (the
+  // tabs are bare icons), then what was there before (#unpeek). Not a
+  // floating tooltip: the tab bar scrolls sideways on a touch screen and
+  // would cut it, and iOS keeps :hover after a tap. Not read out: a hover is
+  // no change, and a focused tab says its name itself.
+  #peek(tab) {
+    const label = this.#tabLabel(tab.dataset.category, this.locale);
+    if (this.#peeked === null && this.#heading.textContent === label) return;
+    if (this.#peeked === null) {
+      // Its height kept while it names another tab, the name on one line
+      // (cut with an ellipsis, data-peek in the stylesheet): a long name
+      // wrapping on a narrow panel would move the grid at each hover.
+      this.#heading.style.blockSize = `${this.#heading.getBoundingClientRect().height}px`;
+      this.#heading.setAttribute("data-peek", "");
+    }
+    this.#peeked ??= [...this.#heading.childNodes];
+    this.#heading.setAttribute("aria-live", "off");
+    this.#heading.textContent = label;
+  }
+
+  // A tab left (the bar as a whole) or blurred: the tab still hovered, else
+  // the one with the focus names itself; else what was there before. So a
+  // keyboard user's tab comes back after a hover, not the selected one.
+  #peekStill() {
+    const focused = document.activeElement;
+    const tab =
+      this.#hovered ||
+      (focused?.matches?.(".lexxy-math-symbols__tab") && this.#tabList.contains(focused)
+        ? focused
+        : null);
+    if (tab) this.#peek(tab);
+    else this.#unpeek();
+  }
+
+  #unpeek() {
+    if (this.#peeked === null) return;
+    this.#heading.replaceChildren(...this.#peeked);
+    this.#heading.removeAttribute("data-peek");
+    this.#heading.style.removeProperty("block-size");
+    this.#peeked = null;
+    // After the restored text is in, so that it is not read out again.
+    requestAnimationFrame(() => {
+      if (this.#peeked === null) this.#heading.setAttribute("aria-live", "polite");
+    });
   }
 
   get #grid() {
@@ -1518,9 +1733,13 @@ export class MathSymbolsPalette extends HTMLElement {
         event.preventDefault();
         event.stopPropagation();
         if (place && placeAt(input, place)) return;
-        // Elsewhere in the preview: typing goes on at the formula's end.
+        // Left of the whole formula its start, right of it its end; over it,
+        // away from every place, the nearest place (see pressedAside).
+        const aside = pressedAside(preview, event.clientX, event.clientY);
+        if (aside instanceof Element && placeAt(input, aside)) return;
+        const at = aside === "start" ? 0 : input.value.length;
         input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
+        input.setSelectionRange(at, at);
         input.dispatchEvent(new Event("select", { bubbles: true }));
       });
     }
@@ -1582,6 +1801,7 @@ export class MathSymbolsPalette extends HTMLElement {
 
   #buildTabs() {
     const tabs = this.#tabList;
+    this.#hovered = null;
     const categories = [
       ...(this.#set.recent ? [RECENT] : []),
       ...this.#set.categories,
@@ -1599,6 +1819,12 @@ export class MathSymbolsPalette extends HTMLElement {
           this.#search.value = "";
           this.show(category.key);
         });
+        tab.addEventListener("mouseenter", () => {
+          this.#hovered = tab;
+          this.#peek(tab);
+        });
+        tab.addEventListener("focus", () => this.#peek(tab));
+        tab.addEventListener("blur", () => this.#peekStill());
         return tab;
       }),
     );
@@ -1634,6 +1860,12 @@ export class MathSymbolsPalette extends HTMLElement {
     const tabs = document.createElement("div");
     tabs.className = "lexxy-math-symbols__tabs";
     tabs.setAttribute("role", "tablist");
+    // Left as a whole, not tab by tab: crossing the gap between two tabs
+    // would show the old heading for a moment.
+    tabs.addEventListener("mouseleave", () => {
+      this.#hovered = null;
+      this.#peekStill();
+    });
 
     // The tab's name, the number of results, or why an entry did not go in.
     // One Tab stop among the tabs (the selected one, or the last selected
@@ -1875,7 +2107,7 @@ export class MathSymbolsPalette extends HTMLElement {
     this.#grid.removeAttribute("aria-labelledby");
     this.#grid.setAttribute("aria-label", t("searchResults", {}, this.locale));
     const results = search(query, this.locale, this.#set.pool);
-    this.#heading.textContent = t("resultCount", { count: results.length }, this.locale);
+    this.#setHeading(t("resultCount", { count: results.length }, this.locale));
     this.#render(results, true);
   }
 
@@ -2009,13 +2241,13 @@ export class MathSymbolsPalette extends HTMLElement {
   #sayBlockOnly() {
     const locale = this.locale;
     const [before, after] = t("blockOnly", {}, locale).split("{button}");
-    if (after === undefined) return (this.#heading.textContent = before);
+    if (after === undefined) return this.#setHeading(before);
     const icon = document.createElement("span");
     icon.className = "lexxy-math-symbols__button-icon";
     icon.setAttribute("role", "img");
     icon.setAttribute("aria-label", quotedButton(locale));
     icon.innerHTML = MATH_BLOCK_ICON;
-    this.#heading.replaceChildren(before, icon, after);
+    this.#setHeading(before, icon, after);
   }
 
   #choose(item) {
@@ -2025,7 +2257,10 @@ export class MathSymbolsPalette extends HTMLElement {
     insertLatex(input, item.insert);
     remember(item.insert, recentKey(this.#set));
     helped = true;
-    this.#help.hidden = true;
+    // Unseen but its room kept until the panel opens again: gone at once, it
+    // would pull the grid up under the pointer, and a second click on the
+    // same place would land on another tile.
+    if (!this.#help.hidden) this.#help.setAttribute("data-spent", "");
     this.#update();
   }
 }
