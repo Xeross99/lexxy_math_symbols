@@ -434,4 +434,13 @@ class StructureTest < ApplicationSystemTestCase
     assert_not_includes body, '\rule'
     assert_not_includes body, "lexxy-math-symbols__caret"
   end
+
+  test "brackets typed with the code hidden can be removed again" do
+    formula ""
+    press "[", "]", "\\", "[", "]"
+    assert_equal '[]\backslash []', value
+    7.times { press :backspace }
+    assert_equal "", value
+    assert_no_selector "lexxy-math-editor .lexxy-math-editor__preview .katex-error"
+  end
 end

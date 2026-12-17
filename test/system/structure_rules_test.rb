@@ -29,10 +29,12 @@ class StructureRulesTest < ApplicationSystemTestCase
   def caret_of(marked) = marked[0, marked.index("|")].encode("UTF-16LE").bytesize / 2
 
   test "tokens: a command takes the space after it, an escaped character and a surrogate pair are one piece" do
-    tokens = call("tokensOf", "\\pm x\\{𝑥{}[]").map { |token| [ token["kind"], token["text"] ] }
+    tokens = call("tokensOf", "\\pm x\\{𝑥{}[]\\sqrt[]").map { |token| [ token["kind"], token["text"] ] }
+    # Brackets are an index's only after a command that takes one (\sqrt).
     assert_equal [
       %w[command \\pm\ ], %w[char x], %w[symbol \\{], %w[char 𝑥],
-      %w[open {], %w[close }], %w[optOpen \[], %w[optClose \]]
+      %w[open {], %w[close }], %w[char \[], %w[char \]],
+      %w[command \\sqrt], %w[optOpen \[], %w[optClose \]]
     ], tokens
     assert_equal [ [ "symbol", "\\" ] ], call("tokensOf", "\\").map { |token| [ token["kind"], token["text"] ] }
   end
@@ -86,7 +88,7 @@ class StructureRulesTest < ApplicationSystemTestCase
     assert_equal({ "cut" => [ 0, 9 ] }, delete('\frac{|}{}'))
     assert_equal({ "cut" => [ 1, 4 ] }, backspace("x^{|}+1"))
     assert_equal({ "cut" => [ 0, 16 ] }, backspace('\frac{|\ }{\quad}'))
-    assert_equal({ "cut" => [ 0, 10 ] }, backspace('\sqrt[3]{|}'))
+    assert_equal({ "cut" => [ 0, 9 ] }, backspace('\sqrt[]{|}'))
     # One place filled: only a step.
     assert_equal({ "caret" => 6 }, backspace('\frac{}{|b}'))
   end
@@ -228,5 +230,28 @@ class StructureRulesTest < ApplicationSystemTestCase
     assert call("removable", "a&b", 0, 3)
     assert call("removable", "a{b", 0, 3)
     assert_equal false, call("removable", "a&b", 1, 3)
+  end
+
+  test "brackets typed by a person are characters: they go one by one" do
+    assert_equal({ "cut" => [ 1, 2 ] }, backspace("[]|"))
+    assert_equal({ "cut" => [ 0, 1 ] }, backspace("[|]"))
+    assert_equal({ "cut" => [ 3, 4 ] }, backspace("a[b]|"))
+    # After a command with no optional argument too (\backslash, \pm).
+    assert_equal({ "cut" => [ 13, 14 ] }, backspace('[]\backslash [|]'))
+    assert_equal({ "cut" => [ 4, 5 ] }, backspace('\pm[a|]'))
+    assert_equal [ 0, 1, 2 ], stops("[]")
+  end
+
+  test "an index in brackets is part of its structure: kept while filled, stepped into, gone when blank" do
+    assert_equal [ 0, 6, 7, 9, 10, 11 ], stops('\sqrt[3]{x}')
+    # A filled index keeps the root from going with an empty body.
+    assert_equal({ "caret" => 7 }, backspace('\sqrt[3]{|}'))
+    assert_equal({ "cut" => [ 6, 7 ] }, backspace('\sqrt[3|]{}'))
+    # Blank everywhere: the whole root goes, from the index's edge too.
+    assert_equal({ "cut" => [ 0, 9 ] }, backspace('\sqrt[|]{}'))
+    assert_equal({ "cut" => [ 0, 9 ] }, backspace('\sqrt[]{|}'))
+    # Delete at the index's end: on into the body.
+    assert_equal({ "caret" => 8 }, delete('\sqrt[|]{x}'))
+    assert_equal({ "caret" => 15 }, backspace('a\xrightarrow[b]{|}'))
   end
 end
