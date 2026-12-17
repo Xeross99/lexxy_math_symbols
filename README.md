@@ -39,6 +39,17 @@ language the page is in.
 A formula left empty disappears when you close it. To remove a finished one, put the cursor right after
 it in the text and press Backspace.
 
+Two fractions sit side by side in the first tab. The plain **fraction** / „ułamek” shrinks to the
+size of the letters in a formula within the text, so it does not stretch the line. The **large
+fraction** / „duży ułamek” (`\dfrac`) keeps its full size there: use it when a fraction in a sentence
+must stay easy to read, as in exam sheets. In a formula on its own line the two look the same. The
+panel's preview draws every fraction large, so in a formula within the text a note under it says the
+formula will be smaller in the text.
+
+For a **system of equations** / „układ równań” click the tile with the brace: one equation per line;
+**Next blank** takes you to the next line. A **piecewise function** / „funkcja klamrowa”
+(„Macierze i układy” tab) has a second column for the conditions, e.g. x² for x ≥ 0.
+
 Some templates (rows aligned at the equals sign, a numbered equation) work only in a formula on its
 own line. In a formula within the text they are faded: close the formula and insert a new one with
 **Insert a formula on its own line** / „Wstaw wzór w osobnym wierszu”.
@@ -49,7 +60,7 @@ character at a time.
 
 ## What you get
 
-- **971 symbols in 18 tabs.** Everything KaTeX can draw. The first tab has what school uses most.
+- **972 symbols in 18 tabs.** Everything KaTeX can draw. The first tab has what school uses most.
 - **Search** in Polish or English (the editor's language), or by LaTeX command: "pierwiastek",
   "square root", `\sqrt`.
 - **Templates with blanks.** A fraction, a root, a matrix. Click **Next blank** (or press Ctrl+]) to jump
@@ -157,6 +168,12 @@ Editors without the preset still show everything.
 
 > [!NOTE]
 > This limits the palette, not what can be typed. A pupil can still type any LaTeX by hand.
+
+> [!NOTE]
+> Changed in this version: the template `\begin{cases} ‸ & \\ & \end{cases}` (two columns) is now the
+> **piecewise function** / „funkcja klamrowa”. The **system of equations** / „układ równań” is
+> `\begin{cases} ‸ \\ \end{cases}`, one column. A set listing the old insert in `symbols`, and a
+> "Recently used" list that has it, now show the piecewise function.
 
 ## Languages
 

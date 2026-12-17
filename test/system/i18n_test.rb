@@ -54,6 +54,15 @@ class I18nTest < ApplicationSystemTestCase
     assert_selector "#editor .lexxy-math-block__preview--empty", text: "Click to write a formula or pick a symbol"
   end
 
+  test "in English a system of equations and a piecewise function are found by their words" do
+    open_editor_in(lang: "en")
+    insert_inline_formula
+    search_for("system")
+    assert_equal '\begin{cases} ‸ \\\\ \end{cases}', first_result
+    search_for("piecewise")
+    assert_equal '\begin{cases} ‸ & \\\\ & \end{cases}', first_result
+  end
+
   test "a count of one is said in the singular" do
     open_editor_in(lang: "en")
     insert_inline_formula

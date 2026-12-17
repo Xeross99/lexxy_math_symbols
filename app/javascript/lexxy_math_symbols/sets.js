@@ -107,7 +107,7 @@ export function symbolSet(config, name = "default") {
   for (const latex of [config.symbols || []].flat()) {
     const item = findSymbol(latex);
     if (!item) unknown.push(`symbol ${JSON.stringify(latex)}`);
-    // An entry the catalog keeps for the search (\dfrac{}{}) shows here when
+    // An entry the catalog keeps for the search (\tfrac{}{}) shows here when
     // named, even where one of the set's categories hides it.
     else if ((!inCategories.has(item) || item.searchOnly) && !selected.includes(item)) {
       selected.push(item);

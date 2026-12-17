@@ -27,6 +27,8 @@ export default {
     doneTitle: "Save the formula and close (Esc)",
     undo: "Undo",
     undoTitle: "Undo the last change",
+    // Under the preview of an inline formula, which draws fractions at full size.
+    previewLarger: "In the text the formula will be smaller, like the letters around it.",
     help: "Click a symbol or type: text goes into the blue place; click a box to write there. Backspace deletes piece by piece. “Done” saves the formula.",
     showCode: "Show code",
     showCodeTitle: "For LaTeX users: show the formula as code",
@@ -112,7 +114,8 @@ export default {
     [r`\left( ‸ \right)`]: "parentheses",
     [r`\left| ‸ \right|`]: "absolute value",
     [r`\left\{ ‸ \right\}`]: "braces",
-    [r`\begin{cases} ‸ & \\ & \end{cases}`]: "system of equations",
+    [r`\begin{cases} ‸ \\ \end{cases}`]: "system of equations",
+    [r`\begin{cases} ‸ & \\ & \end{cases}`]: "piecewise function",
     [r`\sum_{}^{}`]: "sum with limits",
     [r`\lim_{}`]: "limit",
     // Fractions powers roots
@@ -339,7 +342,7 @@ export default {
     [r`\begin{Vmatrix} ‸ & \\ & \end{Vmatrix}`]: "matrix in double bars",
     [r`\begin{Vmatrix*}[r] ‸ & \\ & \end{Vmatrix*}`]: "right aligned matrix in double bars",
     [r`\begin{smallmatrix} ‸ & \\ & \end{smallmatrix}`]: "small matrix",
-    [r`\begin{dcases} ‸ & \\ & \end{dcases}`]: "large system of equations",
+    [r`\begin{dcases} ‸ & \\ & \end{dcases}`]: "large piecewise function",
     [r`\begin{rcases} ‸ & \\ & \end{rcases}`]: "brace on the right",
     [r`\begin{drcases} ‸ & \\ & \end{drcases}`]: "large brace on the right",
     [r`\begin{aligned} ‸ &= \\ &= \end{aligned}`]: "steps aligned at the equals sign",
@@ -1045,8 +1048,8 @@ export default {
     [r`\grayI{}`]: "darkest gray",
     [r`\kaBlue{}`]: "Khan Academy blue",
     [r`\kaGreen{}`]: "Khan Academy green",
-    // Found by search only, not shown in a tab
     [r`\dfrac{}{}`]: "large fraction",
+    // Found by search only, not shown in a tab
     [r`\tfrac{}{}`]: "small fraction",
     [r`\dbinom{}{}`]: "large binomial coefficient",
     [r`\tbinom{}{}`]: "small binomial coefficient",
@@ -1104,7 +1107,8 @@ export default {
     [r`\left( ‸ \right)`]: "parentheses bracket interval round brackets open parenthesis",
     [r`\left| ‸ \right|`]: "absolute value modulus",
     [r`\left\{ ‸ \right\}`]: "braces bracket curly brackets set solution",
-    [r`\begin{cases} ‸ & \\ & \end{cases}`]: "system equations cases piecewise brace function",
+    [r`\begin{cases} ‸ \\ \end{cases}`]: "system equations simultaneous brace",
+    [r`\begin{cases} ‸ & \\ & \end{cases}`]: "piecewise function cases conditions brace",
     [r`\sum_{}^{}`]: "sum series summation sequence",
     [r`\lim_{}`]: "limit",
     // Fractions powers roots
@@ -1268,7 +1272,7 @@ export default {
     [r`\begin{Vmatrix} ‸ & \\ & \end{Vmatrix}`]: "matrix norm",
     [r`\begin{Vmatrix*}[r] ‸ & \\ & \end{Vmatrix*}`]: "matrix aligned",
     [r`\begin{smallmatrix} ‸ & \\ & \end{smallmatrix}`]: "matrix small inline",
-    [r`\begin{dcases} ‸ & \\ & \end{dcases}`]: "cases large system",
+    [r`\begin{dcases} ‸ & \\ & \end{dcases}`]: "large piecewise function cases conditions",
     [r`\begin{rcases} ‸ & \\ & \end{rcases}`]: "brace right",
     [r`\begin{drcases} ‸ & \\ & \end{drcases}`]: "brace right large",
     [r`\begin{aligned} ‸ &= \\ &= \end{aligned}`]: "aligned steps derivation equations",
@@ -1652,8 +1656,8 @@ export default {
     [r`\grayI{}`]: "gray color colour shade grey",
     [r`\kaBlue{}`]: "blue color colour khan",
     [r`\kaGreen{}`]: "green color colour khan",
+    [r`\dfrac{}{}`]: "large fraction",
     // Found by search only, not shown in a tab
-    [r`\dfrac{}{}`]: "large display fraction",
     [r`\tfrac{}{}`]: "small text fraction",
     [r`\dbinom{}{}`]: "large display binomial",
     [r`\tbinom{}{}`]: "small text binomial",
