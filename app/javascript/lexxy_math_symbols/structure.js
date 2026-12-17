@@ -46,12 +46,44 @@ export function tokensOf(value) {
       at += value.codePointAt(at) > 0xffff ? 2 : 1;
       if (char === "{") kind = "open";
       else if (char === "}") kind = "close";
-      else if (char === "[") kind = "optOpen";
-      else if (char === "]") kind = "optClose";
     }
     tokens.push({ start, end: at, kind, text: value.slice(start, at) });
   }
+  return bracketed(tokens);
+}
+
+// `[` and `]` are an optional argument's brackets ("optOpen" / "optClose")
+// only where they make one: after a command that takes one (`\sqrt[3]`,
+// `\xrightarrow[below]`, KaTeX's OPTIONAL list), after `\\`
+// (`\\[2pt]`) or after `\begin{…}` (`\begin{pmatrix*}[r]`), and only when
+// closed. Anywhere else (`[a, b]`, `\left[`, a bracket typed alone) they are
+// characters a person typed and may remove.
+function bracketed(tokens) {
+  const opens = [];
+  tokens.forEach((token, index) => {
+    if (token.text === "[" && opensArgument(tokens, index)) opens.push(index);
+    if (token.text === "]" && opens.length) {
+      tokens[opens.pop()].kind = "optOpen";
+      token.kind = "optClose";
+    }
+  });
   return tokens;
+}
+
+// KaTeX's commands with an optional argument in brackets: \sqrt[n], \cfrac[l],
+// \smash[t], \rule[raise] and the extensible arrows (\xrightarrow[…]{…}).
+const OPTIONAL = /^\\(?:sqrt|cfrac|smash|rule|x[a-zA-Z]+)$/;
+
+function opensArgument(tokens, index) {
+  const before = tokens[index - 1];
+  if (!before) return false;
+  if (before.kind === "command") return OPTIONAL.test(before.text.trim());
+  if (before.text === "\\\\") return true;
+  if (before.kind !== "close") return false;
+  // `\begin{name}` just before?
+  let at = index - 2;
+  while (at >= 0 && tokens[at].kind !== "open") at--;
+  return /^\\begin ?$/.test(tokens[at - 1]?.text ?? "");
 }
 
 // Braces paired: for each "open" token's index, its "close" token's index
@@ -210,6 +242,9 @@ export function snap(value, at, back = false) {
 // its last argument. Null for a group with no head.
 function structureOf(tokens, pairs, openIndex) {
   let first = openIndex;
+  // The optional [ … ] arguments (\sqrt's index): a structure is blank only
+  // when they are too.
+  const options = [];
   // Back over the arguments before this one, and an optional [ … ].
   for (;;) {
     const before = tokens[first - 1];
@@ -218,6 +253,7 @@ function structureOf(tokens, pairs, openIndex) {
       let at = first - 1;
       while (at >= 0 && tokens[at].kind !== "optOpen") at--;
       if (at < 0) break;
+      options.push({ open: at, close: first - 1 });
       first = at;
     } else break;
   }
@@ -233,7 +269,7 @@ function structureOf(tokens, pairs, openIndex) {
       at = pairs.get(at);
     }
   }
-  return { start: tokens[first - 1].start, end: tokens[last].end, groups };
+  return { start: tokens[first - 1].start, end: tokens[last].end, groups, options };
 }
 
 const BLANK = /^(?:\s|\\[ ,:;!>]|\\q?quad(?![a-zA-Z])|~)*$/;
@@ -277,7 +313,7 @@ export function removal(value, from, to, forward = false) {
   if (!forward && sized(index - 1)) return { cut: [tokens[index - 1].start, token.end] };
 
   const blankGroups = (structure) =>
-    structure.groups.every(({ open, close }) =>
+    [...structure.groups, ...structure.options].every(({ open, close }) =>
       BLANK.test(value.slice(tokens[open].end, tokens[close].start)),
     );
 
@@ -305,7 +341,22 @@ export function removal(value, from, to, forward = false) {
     if (neighbour) {
       return { caret: forward ? tokens[neighbour.open].end : tokens[neighbour.close].start };
     }
+    // Back from the first argument: into the index (`\sqrt[3|]{x}`), if any.
+    const option = !forward && structure.options[0];
+    if (option) return { caret: tokens[option.close].start };
     return { caret: forward ? structure.end : structure.start };
+  }
+
+  // At the edge of an index (Backspace after `\sqrt[`, Delete before its
+  // `]`): a blank structure goes whole; else out of it (Backspace) or on into
+  // the first argument (Delete).
+  if ((!forward && token.kind === "optOpen") || (forward && token.kind === "optClose")) {
+    let close = index;
+    while (close < tokens.length && tokens[close].kind !== "optClose") close++;
+    const structure =
+      tokens[close + 1]?.kind === "open" ? structureOf(tokens, pairs, close + 1) : null;
+    if (structure && blankGroups(structure)) return { cut: [structure.start, structure.end] };
+    if (structure) return { caret: forward ? tokens[close + 1].end : structure.start };
   }
 
   // A head (`\frac` before its `{`) or a structural token (`\left`, `&`):
